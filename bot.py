@@ -18,6 +18,7 @@ from telegram.ext import (
     MessageHandler,
     filters,
     ContextTypes,
+    CallbackQueryHandler,  # <--- Esta línea estaba faltando
 )
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")

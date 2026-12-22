@@ -697,13 +697,7 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
         cookie_header = _build_cookie_header(cookie_input)
         if not cookie_header:
             await update.message.reply_text(
-                "❌ Could not parse cookies.\n\n"
-                "Paste in one of these formats:\n"
-                "• Full `Cookie:` header line\n"
-                "• Netscape format (.txt cookie file) - **both tab and space delimited**\n"
-                "• JSON array format\n"
-                "• Key=Value pairs (NetflixId=..., SecureNetflixId=..., ...)\n\n"
-                "Then send again."
+                "❌ No se pudieron analizar las cookies.\n\n"
             )
             return
 

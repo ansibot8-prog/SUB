@@ -639,40 +639,30 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             desktop_link = f"https://www.netflix.com/browse?nftoken={nftoken}"
             tv_link = f"https://www.netflix.com/tv8?nftoken={nftoken}"
 
-            phone_html = f'<a href="{phone_link}">Open link</a>'
-            desktop_html = f'<a href="{desktop_link}">Open link</a>'
-            tv_html = f'<a href="{tv_link}">Open link</a>'
+            # Enlaces HTML
+            phone_html = f'<a href="{phone_link}">Abrir enlace</a>'
+            desktop_html = f'<a href="{desktop_link}">Abrir enlace</a>'
+            tv_html = f'<a href="{tv_link}">Abrir enlace</a>'
 
-            acct_ok = bool(acct and acct.get("ok") is True)
-            status_line = f"Verification: {detail}\n"
-
-            acct_html = ""
-            if acct_ok:
-                acct_html = (
-                    "<b>Account details</b>:\n"
-                    f"• Name: {html.escape(str(acct.get('name','Unknown')))}\n"
-                    f"• Plan: {html.escape(str(acct.get('plan','Unknown')))} ({html.escape(str(acct.get('plan_price','Unknown')))})\n"
-                    f"• Profiles: {html.escape(str(acct.get('profiles','Unknown')))}\n"
-                    f"• Country: {html.escape(str(acct.get('country','Unknown')))}\n"
-                    f"• Email: {html.escape(str(acct.get('email','Unknown')))}\n"
-                    f"• Member since: {html.escape(str(acct.get('member_since','Unknown')))}\n"
-                    f"• Next billing: {html.escape(str(acct.get('next_billing','Unknown')))}\n"
-                    f"• On payment hold: {html.escape(str(acct.get('on_payment_hold','Unknown')))}\n"
-                    f"• Payment: {html.escape(str(acct.get('payment_method','Unknown')))} / {html.escape(str(acct.get('masked_card','Unknown')))}\n"
-                    f"• Max streams: {html.escape(str(acct.get('max_streams','Unknown')))}\n"
-                    f"• Phone: {html.escape(str(acct.get('phone','Unknown')))} (verified: {html.escape(str(acct.get('phone_verified','Unknown')))})\n"
-                    f"• Plan quality: {html.escape(str(acct.get('video_quality','Unknown')))}\n"
-                )
-
-            status_html = html.escape(status_line)
+            status_line = "Verificación: La API de tokens devolvió un nftoken válido."
+            
+            # Construimos solo los campos que pediste
+            acct_html = (
+                "<b>Detalles de la cuenta:</b>\n"
+                f"• Nombre: {html.escape(str(acct.get('name','Desconocido')))}\n"
+                f"• Plan: {html.escape(str(acct.get('plan','Desconocido')))}\n"
+                f"• Perfiles: {html.escape(str(acct.get('profiles','Desconocido')))}\n"
+                f"• País: {html.escape(str(acct.get('country','Desconocido')))}\n"
+                f"• Correo: {html.escape(str(acct.get('email','Desconocido')))}"
+            )
 
             await msg.edit_text(
-                "✅ Valid cookie detected.\n\n"
-                "Session login links:\n"
+                "✅ Se ha detectado una cookie válida.\n\n"
+                "Enlaces de inicio de sesión de la sesión:\n"
                 f"📱 Phone: {phone_html}\n"
-                f"🖥️ Desktop: {desktop_html}\n"
-                f"📺 TV: {tv_html}\n"
-                f"\n{status_html}"
+                f"🖥️ PC: {desktop_html}\n"
+                f"📺 TV: {tv_html}\n\n"
+                f"{status_line}\n"
                 f"{acct_html}",
                 parse_mode="HTML",
                 disable_web_page_preview=True,

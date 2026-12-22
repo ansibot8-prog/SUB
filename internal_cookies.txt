@@ -1,0 +1,11 @@
+[
+.netflix.com TRUE / TRUE 1826254316 dsca true
+.netflix.com TRUE / TRUE 1823274322 NetflixId ct%3DBgjHlOvcAxKDBJI7fHlBKUZCpgDkUGo_cybF5gOQ9GlOTuOeCGK2D-LfAcORmMd9cDWCXkOnHoTohHsih2mpkSMHTqwHtkCW4VtdZPwxGwCQTo5QJ6gjSkgZ_y0CNRRrXOGJdXy737kuciOz1MU8wAUYseIjXdM_MCcjwF5Lu58blk_Nwa8tqGCRzvyLfYGohy33O-GgDIWq4TtJ2D7n_uUoUbsQySPVA8v2AswGFyiNexaSkxWc1rWJI45aQPfwjU202EBtu8kiecB2ZoxDQscnz24h58916eWio1EKNFrzwmrrc1KxW6JvMnPhgTh6XuejvHVGsdNtZMWdoKg6rOakYuqD1gHt7KQ43gZpCFV5-pn2qVGy6btp_4aTLuu2Bfd8weNG23aVsdZDTmJs59V7UBcc-PXgV589ZZIKdNf24yvrWw8UUiO741wvNRMMVF6E8FLvFx-PUwvN7XsbMhE0WZyiT1ne8p4DI1ueCr-U-DA3AU_xykSdBt5OOsW2gN04ZI3PYkoU3fnPRub_VEUwHhUn9kTi2mNnm8KxQ9zf1B5KyyPR5JjKW1RYyhRGQ7jU8_GxWhAslg3vq9L8YP-SkeEsgVlCmbLSrp1QvzhnEEB_i3ynXnQRg1PW64wtOZ17gDogwno8KQMqnyz3QrzxjG08k6cnID-OXFRD13vNClbfiFw3Yo3cwaShGAYiDgoMM3qZK6CGxtK_Dh_v%26ch%3DAQEAEAABABSQCN2tjzzcQsNSpgNa29Fb93KRbgp2fRw.%26v%3D3%26pg%3DM4QVMA2KYBA5BP3EUPBNIE5IQI
+.netflix.com TRUE / FALSE 1798329064 netflix-sans-bold-3-loaded true
+.netflix.com TRUE / FALSE 1798329064 netflix-sans-normal-3-loaded true
+.netflix.com TRUE / FALSE 1798488653 nfvdid BQFmAAEBEB0xUeKF2jiq6jMlMWh09dFgEz4Vb9Cgwu_dfKVR8QLswoecdXxPSlTR3PWCkWgVfIFjJdCcDEcmkcoSml1M_B4l_UmsigFFraZW9y9ZRwadRlRBqGr5MvQa940utNjnx7lLEB8WA9zAFyzefytEDbLc
+.netflix.com TRUE / FALSE 1798488575 OptanonAlertBoxClosed 2025-12-28T20:09:35.457Z
+.netflix.com TRUE / FALSE 1823230316 OptanonConsent isGpcEnabled=0&datestamp=Sat+Oct+10+2026+22%3A51%3A56+GMT-0600+(hora+est%C3%A1ndar+central)&version=202607.1.0&browserGpcFlag=0&isIABGlobal=false&hosts=&consentId=ee0384b5-a00d-4f0b-88d7-932ff83bb848&interactionCount=1&isAnonUser=1&landingPath=NotLandingPage&groups=C0001%3A1%2CC0002%3A1%2CC0003%3A1%2CC0004%3A1&intType=3&geolocation=MX%3BJAL&AwaitingReconsent=false&isDntEnabled=0&prevHadToken=0
+.netflix.com TRUE / FALSE 1798329064 pas %7B%22supplementals%22%3A%7B%22muted%22%3Afalse%7D%7D
+.netflix.com TRUE / TRUE 1823274322 SecureNetflixId v%3D3%26mac%3DAQEAEQABABQ3J60m9JwZ4U0FPDdi66hJW6iAqu41nAg.%26dt%3D1791738326293
+]

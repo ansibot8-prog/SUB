@@ -756,14 +756,14 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 # Si falla por alguna razón, enviamos solo el texto
                 await msg.edit_text(caption_text, parse_mode="HTML")
 
-            logger.info(f"✅ Cookie validation successful for {user_id}")
+            logger.info(f"✅ Validación de cookie exitosa para {user_id}")
         else:
             await msg.edit_text(f"❌ {detail}")
-            logger.warning(f"❌ Cookie validation failed for {user_id}: {detail}")
+            logger.warning(f"❌ La validación de la cookie falló para {user_id}: {detail}")
     except Exception as e:
         logger.error(f"Error in handle_cookie_text: {e}", exc_info=True)
         try:
-            await update.message.reply_text(f"❌ Error processing request")
+            await update.message.reply_text(f"❌ Error al procesar la solicitud")
         except:
             pass
 
@@ -780,7 +780,7 @@ def run_bot_in_thread():
     load_proxies()
 
     if not BOT_TOKEN:
-        logger.error("❌ BOT_TOKEN not set!")
+        logger.error("❌ BOT_TOKEN no establecido!")
         return
 
     try:

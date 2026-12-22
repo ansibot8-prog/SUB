@@ -68,7 +68,7 @@ START_TEXT = (
     "║   🎬  C H E C K E R  B O T  🎬 ║\n"
     "╚══════════════════════════════╝\n\n"
     "Pega aquí tus cookies de Netflix.\n\n"
-    "Bot by @AXELMOLINA123345"
+    "Bot by @axelliam"
 )
 
 HELP_TEXT = (

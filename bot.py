@@ -568,16 +568,46 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
 
 # --- NUEVA FUNCIÓN PARA COOKIES INTERNAS ---
 def _load_internal_cookies():
-    """Carga las cookies internas y devuelve una aleatoria"""
+    """Carga las cookies internas y devuelve una aleatoria con NetflixId y SecureNetflixId"""
     try:
         with open('internal_cookies.txt', 'r') as f:
-            # Leer todas las líneas y filtrar las vacías
-            lines = [line.strip() for line in f.readlines() if line.strip()]
-            if lines:
-                # Elegir una aleatoria
-                return random.choice(lines)
+            content = f.read()
+        
+        # Dividir por bloques [ ... ]
+        blocks = re.split(r'\[|\]', content)[1:]  # Ignorar el primer elemento vacío
+        
+        valid_blocks = []
+        for block in blocks:
+            if not block.strip():
+                continue
+            
+            lines = block.strip().split('\n')
+            
+            # Buscar NetflixId y SecureNetflixId en este bloque
+            netflix_id = None
+            secure_netflix_id = None
+            
+            for line in lines:
+                parts = line.split()
+                if len(parts) >= 7:
+                    cookie_name = parts[5]
+                    cookie_value = parts[6]
+                    
+                    if cookie_name == 'NetflixId':
+                        netflix_id = cookie_value
+                    elif cookie_name == 'SecureNetflixId':
+                        secure_netflix_id = cookie_value
+            
+            # Si tiene ambas cookies, es un bloque válido
+            if netflix_id and secure_netflix_id:
+                valid_blocks.append(f"NetflixId={netflix_id}; SecureNetflixId={secure_netflix_id}")
+        
+        if valid_blocks:
+            return random.choice(valid_blocks)
+    
     except FileNotFoundError:
         pass
+    
     return None
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):

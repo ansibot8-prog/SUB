@@ -658,7 +658,7 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
             await msg.edit_text(
                 "✅ Se ha detectado una cookie válida.\n\n"
-                "Enlaces de inicio de sesión de la sesión:\n"
+                "Enlaces de inicio de sesión:\n"
                 f"📱 Phone: {phone_html}\n"
                 f"🖥️ PC: {desktop_html}\n"
                 f"📺 TV: {tv_html}\n\n"

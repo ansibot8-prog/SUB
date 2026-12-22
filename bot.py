@@ -34,11 +34,11 @@ app_flask = Flask(__name__)
 application = None
 
 START_TEXT = (
-    "╔══════════════════════════════╗\n"
-    "║   🎬  C H E C K E R  B O T  🎬 ║\n"
-    "╚══════════════════════════════╝\n\n"
+    "<b>╔══════════════════════════════╗</b>\n"
+    "<b>║   🎬  C H E C K E R  B O T  🎬 ║</b>\n"
+    "<b>╚══════════════════════════════╝</b>\n\n"
     "Pega aquí tus cookies de Netflix.\n\n"
-    "Bot by @AXELMOLINA123345"
+    "Bot by <a href=\"https://t.me/AXELMOLINA123345\">@AXELMOLINA123345</a>"
 )
 
 HELP_TEXT = (

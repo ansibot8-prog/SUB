@@ -11,7 +11,7 @@ import codecs
 import requests
 import html
 from flask import Flask
-from telegram import Update
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     ApplicationBuilder,
     CommandHandler,
@@ -74,17 +74,18 @@ def _is_json_cookie(text: str) -> bool:
     except:
         return False
 
+
 def _is_netscape_cookie(text: str) -> bool:
     """Check if text is Netscape format cookie (tab or space delimited)."""
     lines = text.strip().split('\n')
     if len(lines) < 1:
         return False
-    
+
     for line in lines:
         line = line.strip()
         if not line or line.startswith('#'):
             continue
-        
+
         # Try tab-delimited first
         if '\t' in line:
             parts = line.split('\t')
@@ -110,7 +111,7 @@ def _is_netscape_cookie(text: str) -> bool:
                         return True
                 except (ValueError, IndexError):
                     continue
-    
+
     return False
 
 
@@ -124,7 +125,7 @@ def _extract_json_cookies(json_str: str) -> Dict[str, str]:
     try:
         cookies_array = json.loads(json_str)
         kv: Dict[str, str] = {}
-        
+
         if isinstance(cookies_array, list):
             for cookie_obj in cookies_array:
                 if isinstance(cookie_obj, dict):
@@ -142,14 +143,14 @@ def _extract_netscape_cookies(netscape_str: str) -> Dict[str, str]:
     """Extract cookies from Netscape format (handles both tab and space delimited)."""
     kv: Dict[str, str] = {}
     lines = netscape_str.strip().split('\n')
-    
+
     for line in lines:
         original_line = line
         line = line.strip()
-        
+
         if not line or line.startswith('#'):
             continue
-        
+
         # Determine delimiter (tab or space)
         if '\t' in line:
             # Tab-delimited format
@@ -159,7 +160,7 @@ def _extract_netscape_cookies(netscape_str: str) -> Dict[str, str]:
             # Space-delimited format (more complex)
             parts = line.split()
             delimiter = ' '
-        
+
         if len(parts) >= 7:
             try:
                 if delimiter == '\t':
@@ -193,14 +194,14 @@ def _extract_netscape_cookies(netscape_str: str) -> Dict[str, str]:
                         value = match.group(7).strip()
                     else:
                         value = ' '.join(parts[6:])
-                
+
                 if name and value:
                     kv[name] = value
                     logger.debug(f"Extracted cookie: {name}")
             except (ValueError, IndexError) as e:
                 logger.debug(f"Failed to parse Netscape cookie line: {line}, error: {e}")
                 continue
-    
+
     logger.info(f"Extracted {len(kv)} cookies from Netscape format")
     return kv
 
@@ -224,16 +225,16 @@ def _extract_cookie_kv_pairs(text: str) -> Dict[str, str]:
 
 def _build_cookie_header(cookie_input: str) -> Optional[str]:
     """Parse any cookie format and build a cookie header string."""
-    
+
     logger.info("Attempting to parse cookies...")
-    
+
     # Try JSON format first
     if _is_json_cookie(cookie_input):
         logger.info("Detected JSON cookie format")
         kv = _extract_json_cookies(cookie_input)
         if kv:
             return "; ".join([f"{k}={v}" for k, v in kv.items()])
-    
+
     # Try Netscape format (tab or space delimited)
     if _is_netscape_cookie(cookie_input):
         logger.info("Detected Netscape cookie format")
@@ -242,18 +243,18 @@ def _build_cookie_header(cookie_input: str) -> Optional[str]:
             result = "; ".join([f"{k}={v}" for k, v in kv.items()])
             logger.info(f"Successfully parsed {len(kv)} cookies from Netscape format")
             return result
-    
+
     # Try cookie header or key=value format
     if _looks_like_cookie_header(cookie_input):
         logger.info("Detected Cookie header or key=value format")
         cleaned = re.sub(r"(?i)^\s*cookie\s*:\s*", "", cookie_input).strip()
         if "=" not in cleaned:
             return None
-        
+
         kv = _extract_cookie_kv_pairs(cookie_input)
         if kv:
             return "; ".join([f"{k}={v}" for k, v in kv.items()])
-        
+
         # Return as-is if already in key=value format
         return cleaned
 
@@ -262,7 +263,7 @@ def _build_cookie_header(cookie_input: str) -> Optional[str]:
     kv = _extract_cookie_kv_pairs(cookie_input)
     if kv:
         return "; ".join([f"{k}={v}" for k, v in kv.items()])
-    
+
     logger.warning("Could not parse cookies in any format")
     return None
 
@@ -376,7 +377,7 @@ def _scrub_text(text: str) -> str:
     if not text:
         return "Unknown"
     return str(text)
-    
+
 def decode_text(value):
     if value is None:
         return "Unknown"
@@ -563,20 +564,37 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    keyboard = [
+        [InlineKeyboardButton("Ver Información", callback_data='info')],
+        [InlineKeyboardButton("Soporte", url='https://t.me/axelmolina')]
+    ]
+    reply_markup = InlineKeyboardMarkup(keyboard)
+    
     try:
         logger.info(f"📱 /start from {update.effective_user.id}")
-        await update.message.reply_text(START_TEXT, parse_mode="Markdown")
+        await update.message.reply_text(START_TEXT, parse_mode="Markdown", reply_markup=reply_markup)
     except Exception as e:
         logger.error(f"Error in start: {e}")
 
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    
+    if query.data == 'info':
+        await query.edit_message_text("ℹ️ Esta bot verifica cookies de Netflix y te da acceso directo.")
+    elif query.data == 'support':
+        await query.edit_message_text("🤝 Soporte: @axelmolina")
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    keyboard = [
+        [InlineKeyboardButton("Cómo funciona", callback_data='help_info')]
+    ]
+    reply_markup = InlineKeyboardMarkup(keyboard)
     try:
         logger.info(f"❓ /help from {update.effective_user.id}")
-        await update.message.reply_text(HELP_TEXT)
+        await update.message.reply_text(HELP_TEXT, reply_markup=reply_markup)
     except Exception as e:
         logger.error(f"Error in help: {e}")
-
 
 async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
@@ -586,7 +604,7 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
         user_id = update.effective_user.id
         cookie_input = (update.message.text or "").strip()
         logger.info(f"📨 Message from {user_id}: {len(cookie_input)} chars")
-        
+
         if not cookie_input:
             await update.message.reply_text("Please paste your cookies.")
             return
@@ -673,36 +691,37 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
 def run_bot_in_thread():
     """Run bot in a separate thread with signal handling disabled"""
     global application
-    
+
     logger.info("=" * 60)
     logger.info("🤖 NETFLIX COOKIE CHECKER BOT")
     logger.info("=" * 60)
-    
+
     if not BOT_TOKEN:
         logger.error("❌ BOT_TOKEN not set!")
         return
-    
+
     try:
         # Create a new event loop for this thread
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
-        
+
         logger.info("✅ Event loop created")
         logger.info("🏗️ Building application...")
-        
+
         # Build application
         application = ApplicationBuilder().token(BOT_TOKEN).build()
-        
+
         logger.info("✅ Application built successfully")
         logger.info("📌 Adding handlers...")
-        
+
         application.add_handler(CommandHandler("start", start))
         application.add_handler(CommandHandler("help", help_command))
         application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_cookie_text))
-        
+        application.add_handler(CallbackQueryHandler(button_handler))
+
         logger.info("✅ Handlers registered")
         logger.info("🚀 Starting polling...\n")
-        
+
         # Run polling WITHOUT signal handlers (they don't work in threads)
         loop.run_until_complete(
             application.run_polling(
@@ -710,7 +729,7 @@ def run_bot_in_thread():
                 stop_signals=()  # Disable signal handling in thread
             )
         )
-        
+
     except Exception as e:
         logger.error(f"❌ Bot error: {e}", exc_info=True)
         application = None
@@ -768,24 +787,23 @@ def health():
 if __name__ == "__main__":
     logger.info(f"\n📌 PORT: {PORT}")
     logger.info(f"📌 BOT_TOKEN: {'✅ SET' if BOT_TOKEN else '❌ NOT SET'}\n")
-    
+
     if not BOT_TOKEN:
         logger.error("❌ BOT_TOKEN environment variable is not set!")
         sys.exit(1)
-    
+
     # Start bot in background thread
     bot_thread = Thread(target=run_bot_in_thread, daemon=False)
     bot_thread.start()
-    
+
     # Wait for bot to initialize
     time.sleep(5)
-    
+
     # Run Flask
     logger.info(f"🚀 Starting Flask server on port {PORT}\n")
-    
+
     try:
         app_flask.run(host="0.0.0.0", port=PORT, debug=False, use_reloader=False, threaded=True)
     except KeyboardInterrupt:
         logger.info("🛑 Keyboard interrupt")
         sys.exit(0)
-          

@@ -33,10 +33,10 @@ app_flask = Flask(__name__)
 application = None
 
 START_TEXT = (
-    "👋 Netflix Cookie Checker Bot AXEL MOLINA\n\n"
-    "Pega aquí tus cookies de Netflix.\n\n"
-    "Envía galletas ahora:\n\n"
-    " Bot by @AXEL MOLINA 😀"
+    "👋 Netflix Cookie Checker Bot\n\n"
+    "Pega aquí tus cookies de Netflix\n\n"
+    "ESTOY LISTO\n\n"
+    " Bot by @AXEL😀"
 )
 
 HELP_TEXT = (

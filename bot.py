@@ -634,19 +634,24 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             desktop_link = f"https://www.netflix.com/browse?nftoken={nftoken}"
             tv_link = f"https://www.netflix.com/tv8?nftoken={nftoken}"
 
-            status_line = "✅ Cookie Interna Válida (Respaldo)"
+            # --- AQUÍ ESTÁ EL CAMBIO QUE PEDISTE ---
             acct_html = (
+                "<b>✅ Cookie Interna Válida (Respaldo)</b>\n\n"
                 "<b>Detalles de la cuenta:</b>\n"
                 f"• Nombre: {html.escape(str(acct.get('name','Desconocido')))}\n"
                 f"• Plan: {html.escape(str(acct.get('plan','Desconocido')))}\n"
-                f"• Perfiles: {html.escape(str(acct.get('profiles','Desconocido')))}\n\n"
-                f"Enlaces de acceso:\n"
-                f"📱 <a href=\"{phone_link}\">Phone</a>\n"
-                f"🖥️ <a href=\"{desktop_link}\">PC</a>\n"
-                f"📺 <a href=\"{tv_link}\">TV</a>"
+                f"• Perfiles: {html.escape(str(acct.get('profiles','Desconocido')))}\n"
+                f"• País: {html.escape(str(acct.get('country','Desconocido')))}\n"
+                f"• Correo: {html.escape(str(acct.get('email','Desconocido')))}\n\n"
+                "<b>Enlaces de acceso:</b>\n"
+                f"📱 Phone: <a href=\"{phone_link}\">Abrir enlace</a>\n"
+                f"🖥️ PC: <a href=\"{desktop_link}\">Abrir enlace</a>\n"
+                f"📺 TV: <a href=\"{tv_link}\">Abrir enlace</a>\n\n"
+                "🍿<b>QUÉ LO DISFRUTES MUCHO! 😎</b>"
             )
+            # --------------------------------------
             
-            caption_text = f"{status_line}\n{acct_html}"
+            caption_text = acct_html
             
             try:
                 await msg.reply_photo(

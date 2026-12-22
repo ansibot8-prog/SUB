@@ -35,8 +35,8 @@ application = None
 START_TEXT = (
     "👋 Netflix Cookie Checker Bot AXEL MOLINA\n\n"
     "Pega aquí tus cookies de Netflix.\n\n"
-    "Send cookies now:\n\n"
-    " Bot by @ritsurex 🦖"
+    "Envía galletas ahora:\n\n"
+    " Bot by @AXEL MOLINA 😀"
 )
 
 HELP_TEXT = (

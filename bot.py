@@ -639,14 +639,12 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             desktop_link = f"https://www.netflix.com/browse?nftoken={nftoken}"
             tv_link = f"https://www.netflix.com/tv8?nftoken={nftoken}"
 
-            # Enlaces HTML
-            phone_html = f'<a href="{phone_link}">Abrir enlace</a>'
-            desktop_html = f'<a href="{desktop_link}">Abrir enlace</a>'
-            tv_html = f'<a href="{tv_link}">Abrir enlace</a>'
+            # --- AQUÍ PONES LA URL DE TU IMAGEN ---
+            IMAGE_URL = "https://imgur.com/a/y86wTwb" 
+            # ---------------------------------------
 
             status_line = "Verificación: La API de tokens devolvió un nftoken válido."
             
-            # Construimos solo los campos que pediste
             acct_html = (
                 "<b>Detalles de la cuenta:</b>\n"
                 f"• Nombre: {html.escape(str(acct.get('name','Desconocido')))}\n"
@@ -656,17 +654,31 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 f"• Correo: {html.escape(str(acct.get('email','Desconocido')))}"
             )
 
-            await msg.edit_text(
+            caption_text = (
                 "✅ Se ha detectado una cookie válida.\n\n"
-                "Enlaces de inicio de sesión:\n"
-                f"📱 Phone: {phone_html}\n"
-                f"🖥️ PC: {desktop_html}\n"
-                f"📺 TV: {tv_html}\n\n"
+                "Enlaces de inicio de sesión de la sesión:\n"
+                f"📱 Phone: <a href=\"{phone_link}\">Abrir enlace</a>\n"
+                f"🖥️ PC: <a href=\"{desktop_link}\">Abrir enlace</a>\n"
+                f"📺 TV: <a href=\"{tv_link}\">Abrir enlace</a>\n\n"
                 f"{status_line}\n"
-                f"{acct_html}",
-                parse_mode="HTML",
-                disable_web_page_preview=True,
+                f"{acct_html}"
             )
+
+            try:
+                # Intentamos enviar la imagen con el texto como descripción (caption)
+                await msg.reply_photo(
+                    photo=IMAGE_URL,
+                    caption=caption_text,
+                    parse_mode="HTML",
+                    disable_notification=True
+                )
+                # Borramos el mensaje de "Verificando..." porque ya respondimos con la foto
+                await msg.delete() 
+            except Exception as e:
+                logger.error(f"Error enviando foto: {e}")
+                # Si falla por alguna razón, enviamos solo el texto
+                await msg.edit_text(caption_text, parse_mode="HTML")
+
             logger.info(f"✅ Cookie validation successful for {user_id}")
         else:
             await msg.edit_text(f"❌ {detail}")

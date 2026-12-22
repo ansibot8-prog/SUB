@@ -34,9 +34,9 @@ app_flask = Flask(__name__)
 application = None
 
 START_TEXT = (
-    "👋 Netflix Cookie Checker Bot\n\n"
-    "Pega aquí tus cookies de Netflix\n\n"
-    "ESTOY LISTO\n\n"
+╔══════════════════════════════╗
+║   🎬  C H E C K E R   B O T   🎬
+╚══════════════════════════════╝
     " Bot by @AXELMOLINA123345"
 )
 

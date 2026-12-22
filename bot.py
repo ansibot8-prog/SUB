@@ -717,7 +717,7 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             tv_link = f"https://www.netflix.com/tv8?nftoken={nftoken}"
 
             # --- AQUÍ PONES LA URL DE TU IMAGEN ---
-            IMAGE_URL = "https://imgur.com/a/y86wTwb"
+            IMAGE_URL = "https://imgur.com/a/HJgznVr"
             # ---------------------------------------
 
             status_line = "Verificación: La API de tokens devolvió un nftoken válido."

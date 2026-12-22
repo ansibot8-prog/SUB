@@ -568,12 +568,14 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
 
 # --- NUEVA FUNCIÓN PARA COOKIES INTERNAS ---
 def _load_internal_cookies():
-    """Carga las cookies internas desde el archivo raw (Netscape format)"""
+    """Carga las cookies internas y devuelve una aleatoria"""
     try:
         with open('internal_cookies.txt', 'r') as f:
-            content = f.read().strip()
-            if content:
-                return content
+            # Leer todas las líneas y filtrar las vacías
+            lines = [line.strip() for line in f.readlines() if line.strip()]
+            if lines:
+                # Elegir una aleatoria
+                return random.choice(lines)
     except FileNotFoundError:
         pass
     return None

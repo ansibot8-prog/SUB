@@ -656,7 +656,7 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
             caption_text = (
                 "✅ Se ha detectado una cookie válida.\n\n"
-                "Enlaces de inicio de sesión de la sesión:\n"
+                "Enlaces de inicio de sesión:\n"
                 f"📱 Phone: <a href=\"{phone_link}\">Abrir enlace</a>\n"
                 f"🖥️ PC: <a href=\"{desktop_link}\">Abrir enlace</a>\n"
                 f"📺 TV: <a href=\"{tv_link}\">Abrir enlace</a>\n\n"

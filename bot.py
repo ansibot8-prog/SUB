@@ -37,7 +37,7 @@ START_TEXT = (
     "👋 Netflix Cookie Checker Bot\n\n"
     "Pega aquí tus cookies de Netflix\n\n"
     "ESTOY LISTO\n\n"
-    " Bot by @AXEL😀"
+    " Bot by @@AXELMOLINA123345"
 )
 
 HELP_TEXT = (

@@ -567,7 +567,7 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [
         [InlineKeyboardButton("Ver Información", callback_data='info')],
-        [InlineKeyboardButton("Soporte", url='https://t.me/axelmolina')]
+        [InlineKeyboardButton("Soporte", url='@AXELMOLINA123345')]
     ]
     reply_markup = InlineKeyboardMarkup(keyboard)
     

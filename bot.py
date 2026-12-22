@@ -582,9 +582,9 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
     
     if query.data == 'info':
-        await query.edit_message_text("ℹ️ Esta bot verifica cookies de Netflix y te da acceso directo.")
+        await query.edit_message_text("ℹ️ Este bot verifica cookies de Netflix y te da acceso directo.")
     elif query.data == 'support':
-        await query.edit_message_text("🤝 Soporte: @axelmolina")
+        await query.edit_message_text("🤝 Soporte: @AXELMOLINA123345")
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [

@@ -34,9 +34,9 @@ app_flask = Flask(__name__)
 application = None
 
 START_TEXT = (
-    "<b>╔══════════════════════════════╗</b>\n"
-    "<b>║   🎬  C H E C K E R  B O T  🎬 ║</b>\n"
-    "<b>╚══════════════════════════════╝</b>\n\n"
+    "╔══════════════════════════════╗\n"
+    "║   🎬  C H E C K E R  B O T  🎬 ║\n"
+    "╚══════════════════════════════╝\n\n"
     "Pega aquí tus cookies de Netflix.\n\n"
     "Bot by @AXELMOLINA123345"
 )

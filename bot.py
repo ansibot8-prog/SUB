@@ -18,7 +18,7 @@ from telegram.ext import (
     MessageHandler,
     filters,
     ContextTypes,
-    CallbackQueryHandler,  # <--- Esta línea estaba faltando
+    CallbackQueryHandler,
 )
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
@@ -565,13 +565,31 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
         return {"ok": False, "reason": str(e)}
 
 
+# --- NUEVA FUNCIÓN PARA COOKIES INTERNAS ---
+def _load_internal_cookies():
+    """Carga las cookies internas desde el archivo raw (Netscape format)"""
+    try:
+        with open('internal_cookies.txt', 'r') as f:
+            content = f.read().strip()
+            if content:
+                return content
+    except FileNotFoundError:
+        pass
+    return None
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [
         [InlineKeyboardButton("Ver Información", callback_data='info')],
         [InlineKeyboardButton("Soporte", url='t.me/AXELMOLINA123345')]
     ]
-    reply_markup = InlineKeyboardMarkup(keyboard)
     
+    # Verificar si existen cookies internas para mostrar el botón
+    internal_cookies_content = _load_internal_cookies()
+    if internal_cookies_content:
+        keyboard.append([InlineKeyboardButton("🍿 Cookies Internas", callback_data='internal_check')])
+
+    reply_markup = InlineKeyboardMarkup(keyboard)
+
     try:
         logger.info(f"📱 /start from {update.effective_user.id}")
         await update.message.reply_text(START_TEXT, parse_mode="Markdown", reply_markup=reply_markup)
@@ -581,11 +599,67 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    
+
     if query.data == 'info':
         await query.edit_message_text("ℹ️ Este bot verifica cookies de Netflix y te da acceso directo.")
     elif query.data == 'support':
         await query.edit_message_text("🤝 Soporte: @AXELMOLINA123345")
+    elif query.data == 'internal_check':
+        # 1. Leer las cookies internas
+        raw_cookies = _load_internal_cookies()
+        
+        if not raw_cookies:
+            await query.edit_message_text("❌ No se encontró el archivo de cookies internas.")
+            return
+
+        msg = await query.edit_message_text("🔎 Usando cookie interna de respaldo...")
+        
+        loop = asyncio.get_running_loop()
+        
+        # 2. Construir el header usando la lógica existente
+        cookie_header = _build_cookie_header(raw_cookies)
+        
+        if not cookie_header:
+            await msg.edit_text("❌ Error parseando las cookies internas.")
+            return
+
+        # 3. Generar token
+        ok, detail, nftoken = await loop.run_in_executor(None, _generate_nftoken, cookie_header)
+
+        if ok and nftoken:
+            # 4. Obtener datos de la cuenta
+            acct = await loop.run_in_executor(None, _check_netflix_cookie, cookie_header)
+
+            phone_link = f"https://www.netflix.com/unsupported?nftoken={nftoken}"
+            desktop_link = f"https://www.netflix.com/browse?nftoken={nftoken}"
+            tv_link = f"https://www.netflix.com/tv8?nftoken={nftoken}"
+
+            status_line = "✅ Cookie Interna Válida (Respaldo)"
+            acct_html = (
+                "<b>Detalles de la cuenta:</b>\n"
+                f"• Nombre: {html.escape(str(acct.get('name','Desconocido')))}\n"
+                f"• Plan: {html.escape(str(acct.get('plan','Desconocido')))}\n"
+                f"• Perfiles: {html.escape(str(acct.get('profiles','Desconocido')))}\n\n"
+                f"Enlaces de acceso:\n"
+                f"📱 <a href=\"{phone_link}\">Phone</a>\n"
+                f"🖥️ <a href=\"{desktop_link}\">PC</a>\n"
+                f"📺 <a href=\"{tv_link}\">TV</a>"
+            )
+            
+            caption_text = f"{status_line}\n{acct_html}"
+            
+            try:
+                await msg.reply_photo(
+                    photo="https://imgur.com/a/y86wTwb",
+                    caption=caption_text,
+                    parse_mode="HTML"
+                )
+                await msg.delete()
+            except Exception as e:
+                logger.error(f"Error enviando foto internal: {e}")
+                await msg.edit_text(caption_text, parse_mode="HTML")
+        else:
+            await msg.edit_text(f"❌ La cookie interna expiró o es inválida: {detail}")
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [
@@ -640,11 +714,11 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             tv_link = f"https://www.netflix.com/tv8?nftoken={nftoken}"
 
             # --- AQUÍ PONES LA URL DE TU IMAGEN ---
-            IMAGE_URL = "https://imgur.com/a/y86wTwb" 
+            IMAGE_URL = "https://imgur.com/a/y86wTwb"
             # ---------------------------------------
 
             status_line = "Verificación: La API de tokens devolvió un nftoken válido."
-            
+
             acct_html = (
                 "<b>Detalles de la cuenta:</b>\n"
                 f"• Nombre: {html.escape(str(acct.get('name','Desconocido')))}\n"
@@ -673,7 +747,7 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
                     disable_notification=True
                 )
                 # Borramos el mensaje de "Verificando..." porque ya respondimos con la foto
-                await msg.delete() 
+                await msg.delete()
             except Exception as e:
                 logger.error(f"Error enviando foto: {e}")
                 # Si falla por alguna razón, enviamos solo el texto

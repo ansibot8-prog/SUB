@@ -582,7 +582,9 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
         hold = "Yes" if re.search(r'"isUserOnHold":true', txt) else "No" if re.search(r'"isUserOnHold":false', txt) else None
         extra = "Yes" if re.search(r'"showExtraMemberSection":\{"fieldType":"Boolean","value":true', txt) else "No" if re.search(r'"showExtraMemberSection"', txt) else None
         email_ver = "Yes" if re.search(r'"emailVerified"\s*:\s*true', txt) else "No" if re.search(r'"emailVerified"\s*:\s*false', txt) else None
-        guid = find(r'"userGuid":\s*"([^"]+)"') or find(r'"ownerGuid":\s*"([^"]+)"")
+        
+        # Corrección de la línea problemática: se eliminó la comilla extra al final
+        guid = find(r'"userGuid":\s*"([^"]+)"') or find(r'"ownerGuid":\s*"([^"]+)"')
 
         status_match = re.search(r'"membershipStatus":\s*"([^"]+)"', txt)
         ms = status_match.group(1) if status_match else None
@@ -746,7 +748,7 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             )
 
             try:
-                # Intentamos enviar la imagen con el texto como descripción (caption)
+                # Intentamos enviar lbillingimagen con el texto como descripción (caption)
                 await msg.reply_photo(
                     photo=IMAGE_URL,
                     caption=caption_text,

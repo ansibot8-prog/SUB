@@ -625,8 +625,7 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
         preview = _safe_preview_cookie_keys(cookie_header)
         msg = await update.message.reply_text(
-            f"🔎 Checking Netflix cookies...\n"
-            f"(Detected cookie names: {preview})"
+            f"🔎 Comprobando las cookies de Netflix...\n"
         )
 
         loop = asyncio.get_running_loop()

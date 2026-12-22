@@ -33,13 +33,8 @@ app_flask = Flask(__name__)
 application = None
 
 START_TEXT = (
-    "👋 Netflix Cookie Checker Bot\n\n"
-    "Paste your Netflix cookies here.\n\n"
-    "Accepted formats:\n"
-    "• Full `Cookie:` header line\n"
-    "• Netscape format - tab or space delimited\n"
-    "• JSON array format\n"
-    "• Key=Value pairs: NetflixId=...; SecureNetflixId=...; nfvdid=...\n\n"
+    "👋 Netflix Cookie Checker Bot AXEL MOLINA\n\n"
+    "Pega aquí tus cookies de Netflix.\n\n"
     "Send cookies now:\n\n"
     " Bot by @ritsurex 🦖"
 )

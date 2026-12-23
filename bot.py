@@ -1,7 +1,7 @@
 import os
 import asyncio
 import logging
- import re
+import re
 from typing import Dict, Optional, Tuple
 import time
 from threading import Thread
@@ -264,10 +264,7 @@ def _safe_preview_cookie_keys(cookie_header: str) -> str:
 
 
 # --- HBO MAX API CONFIGURATION ---
-# Endpoint para obtener el token de sesión móvil (similar al nftoken)
-# HBO usa una API interna para móviles que valida la cookie y devuelve un token de acceso
 HBO_TOKEN_API_URL = "https://www.hbomax.com/api/user/session"
-# Headers típicos de la app iOS de HBO Max para generar el token
 HBO_TOKEN_HEADERS = {
     "User-Agent": "Argo/1.0 (iPhone; iOS 15.8.5; Scale/2.00)",
     "x-hbo-platform": "ios",
@@ -277,7 +274,6 @@ HBO_TOKEN_HEADERS = {
     "Content-Type": "application/json"
 }
 
-# Endpoint para validar la cuenta y obtener datos del perfil
 HBO_PROFILE_API_URL = "https://www.hbomax.com/api/user/v4/profiles"
 
 def _extract_hbo_access_token_from_cookie(cookie_header: str) -> Optional[str]:
@@ -303,11 +299,6 @@ def _generate_hbo_session_token(cookie_header: str, timeout_s: int = 20) -> Tupl
     headers["Cookie"] = f"_hbo_id={access_token}; mboss_access_token={access_token}"
 
     try:
-        # HBO suele requerir un POST o GET específico para intercambiar la cookie por un token de sesión
-        # Usamos un GET a la API de perfil como prueba de concepto, ya que HBO a veces no requiere un token separado si la cookie es válida
-        # Pero para simular el "nftoken", intentamos obtener un token de sesión
-        
-        # Intento 1: Llamada directa a la API de perfil con la cookie (es lo más común en HBO)
         resp = requests.get(
             HBO_PROFILE_API_URL,
             headers=headers,
@@ -318,22 +309,13 @@ def _generate_hbo_session_token(cookie_header: str, timeout_s: int = 20) -> Tupl
         
         if resp.status_code == 200:
             data = resp.json()
-            # Si llegamos aquí, la cookie es válida y hemos obtenido datos
-            # HBO no siempre devuelve un "token" separado, la cookie misma actúa como tal
-            # Pero para ser consistentes con el formato de Netflix, podemos usar el token interno si existe
-            
-            # Buscamos un token en la respuesta si lo hay
             token = data.get("token", data.get("accessToken", None))
-            
-            # Si no hay token explícito, usamos el access_token extraído como identificador de sesión
             session_id = token or access_token
-            
             return True, "Session validated successfully.", session_id
             
         elif resp.status_code == 401 or resp.status_code == 403:
             return False, "Invalid or expired cookie. Authentication failed.", None
         else:
-            # Fallback: Si la API de perfil falla, intentamos otra ruta común
             return False, f"API returned status {resp.status_code}", None
 
     except Exception as e:
@@ -391,7 +373,6 @@ def _check_hbo_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, str]
         "Accept-Language": "en-US,en;q=0.9",
     }
 
-    # Endpoints para obtener datos de la cuenta en HBO Max
     urls = [
         "https://www.hbomax.com/api/user/v4/profiles",
         "https://www.hbomax.com/api/user/v4/account",
@@ -420,11 +401,7 @@ def _check_hbo_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, str]
         if not resp or resp.status_code != 200:
             return {"ok": False, "reason": f"HTTP {resp.status_code if resp else 'error'}"}
 
-        # Parsear datos de HBO Max
-        # HBO devuelve estructuras diferentes a Netflix
-        
         def find_data(key_path: str, default=None):
-            """Helper para buscar datos anidados en JSON"""
             keys = key_path.split('.')
             current = data
             for k in keys:
@@ -442,11 +419,9 @@ def _check_hbo_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, str]
         name = find_data("profiles.0.name") or find_data("user.firstName") or "Unknown"
         email = find_data("user.email") or find_data("profiles.0.email") or "Unknown"
         
-        # Plan detection: HBO usually indicates plan via features or subscription status
         plan_raw = find_data("subscription.planName") or find_data("profiles.0.subscription.planName")
         plan = plan_raw or "Unknown"
         
-        # Detect if it's Premium (usually has 4K or specific profile limits)
         is_premium = False
         if plan and "premium" in plan.lower():
             is_premium = True
@@ -455,19 +430,15 @@ def _check_hbo_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, str]
             
         country = find_data("user.countryCode") or find_data("profiles.0.country") or "Unknown"
         
-        # Video quality
         quality = find_data("subscription.videoQuality") or find_data("profiles.0.settings.videoQuality") or "Unknown"
         
-        # Members/Profiles
         profiles_list = find_data("profiles", [])
         profiles_names = [p.get("name", "Unknown") for p in profiles_list if isinstance(p, dict)]
         profiles_str = ", ".join(profiles_names) if profiles_names else "Unknown"
         
-        # Billing info
         next_billing = find_data("subscription.nextBillingDate") or "Unknown"
         payment_method = find_data("subscription.paymentMethod") or "Unknown"
         
-        # Status
         status = find_data("subscription.status") or find_data("user.accountStatus") or "Unknown"
         is_active = status in ["ACTIVE", "CURRENT_MEMBER"] if status else False
 
@@ -489,7 +460,6 @@ def _check_hbo_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, str]
         return {"ok": False, "reason": str(e)}
 
 
-# --- NUEVA FUNCIÓN PARA COOKIES INTERNAS (ADAPTADA A HBO) ---
 def _load_internal_cookies():
     """Carga las cookies internas y devuelve una aleatoria con HBO Access Token"""
     try:
@@ -520,7 +490,6 @@ def _load_internal_cookies():
                         mboss_token = cookie_value
 
             if hbo_id or mboss_token:
-                # Construir una cadena de cookie mínima funcional para HBO
                 cookie_str = ""
                 if hbo_id:
                     cookie_str += f"_hbo_id={hbo_id}"
@@ -587,10 +556,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if ok and session_token:
             acct = await loop.run_in_executor(None, _check_hbo_cookie, cookie_header)
 
-            # HBO Links (Deep Links para abrir la app)
             phone_link = f"https://www.max.com/login?redirect=/home&token={session_token}"
             desktop_link = f"https://www.max.com/browse?token={session_token}"
-            # HBO TV apps suelen usar un código de emparejamiento, pero aquí usamos la web para simplificar
             tv_link = f"https://www.max.com/devices" 
 
             acct_html = (
@@ -612,7 +579,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             try:
                 await msg.reply_photo(
-                    photo="https://imgur.com/a/y86wTwb", # Misma imagen de ejemplo
+                    photo="https://imgur.com/a/y86wTwb",
                     caption=caption_text,
                     parse_mode="HTML"
                 )

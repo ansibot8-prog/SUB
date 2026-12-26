@@ -9,8 +9,8 @@ from urllib.parse import unquote
 
 import requests
 from bs4 import BeautifulSoup
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler, MessageHandler, filters, CallbackQueryHandler
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler, MessageHandler, filters, CallbackQueryHandler, ConversationHandler
 
 # Configuración de logging
 logging.basicConfig(
@@ -39,6 +39,9 @@ HEADERS_BASE = {
 user_requests = {}
 SPAM_THRESHOLD = 5
 SPAM_WINDOW = 60  # segundos
+
+# Estados para el flujo de conversación
+FORMAT_CHOSEN, COOKIE_INPUT, PROCESSING = range(3)
 
 
 def load_proxies():
@@ -356,8 +359,138 @@ async def get_profiles(cookies, nftoken):
         return []
 
 
-async def check_cookie(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Maneja el mensaje de verificación de cookie"""
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Comando /start"""
+    keyboard = [
+        [InlineKeyboardButton("🔍 Verificar Cookie", callback_data='check_cookie')],
+        [InlineKeyboardButton("❓ Ayuda", callback_data='help')],
+        [InlineKeyboardButton("ℹ️ Sobre Nosotros", callback_data='about')]
+    ]
+    reply_markup = InlineKeyboardMarkup(keyboard)
+    
+    welcome_message = (
+        "🎬 *Bienvenido al Bot Verificador de Cookies de Netflix*\n\n"
+        "Envía tus cookies en cualquier formato soportado y obtén:\n"
+        "• Validación instantánea\n"
+        "• Enlaces de sesión para móvil, escritorio y TV\n"
+        "• Detalles completos de la cuenta\n\n"
+        "**Formatos soportados:**\n"
+        "• Raw Cookie Header\n"
+        "• Netscape Export\n"
+        "• JSON Array\n"
+        "• Key=Value Pairs\n\n"
+        "¡Pulsa 'Verificar Cookie' para empezar!"
+    )
+    await update.message.reply_text(welcome_message, parse_mode='Markdown', reply_markup=reply_markup)
+
+
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Maneja los clics en los botones"""
+    query = update.callback_query
+    await query.answer()
+    
+    if query.data == 'check_cookie':
+        keyboard = [
+            [InlineKeyboardButton("📝 Raw Cookie Header", callback_data='format_raw')],
+            [InlineKeyboardButton("📄 Netscape Export", callback_data='format_netscape')],
+            [InlineKeyboardButton("📦 JSON Array", callback_data='format_json')],
+            [InlineKeyboardButton("🔑 Key=Value Pairs", callback_data='format_keyvalue')]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        
+        await query.edit_message_text(
+            "📋 *Selecciona el formato de tus cookies:*\n\n"
+            "El bot detectará automáticamente el formato si no estás seguro.",
+            parse_mode='Markdown',
+            reply_markup=reply_markup
+        )
+        
+    elif query.data == 'help':
+        help_message = (
+            "📖 *Ayuda del Bot*\n\n"
+            "**Cómo usar:**\n"
+            "1. Elige el formato de tus cookies\n"
+            "2. Pega tus cookies en el chat\n"
+            "3. Recibirás los resultados con enlaces y detalles\n\n"
+            "**Formatos aceptados:**\n"
+            "• `Cookie: NetflixId=xxx; SecureNetflixId=yyy`\n"
+            "• Formato Netscape (.netflix.com TRUE / ...)\n"
+            "• JSON: [{\"name\": \"NetflixId\", \"value\": \"xxx\"}]\n"
+            "• Clave=Valor: NetflixId=xxx; SecureNetflixId=yyy\n\n"
+            "**Información obtenida:**\n"
+            "• Estado de la cookie\n"
+            "• Enlaces de sesión (móvil, escritorio, TV)\n"
+            "• Nombre del perfil\n"
+            "• Plan de suscripción\n"
+            "• Calidad de video máxima\n"
+            "• Número de streams simultáneos\n"
+            "• Métodos de pago\n"
+            "• Y más...\n\n"
+            "¡Diviértete viendo Netflix!"
+        )
+        await query.edit_message_text(help_message, parse_mode='Markdown')
+        
+    elif query.data == 'about':
+        about_message = (
+            "ℹ️ *Sobre Nosotros*\n\n"
+            "Este bot fue creado para facilitar la verificación de cookies de Netflix.\n"
+            "Desarrollado por @ansibot8-prog\n\n"
+            "© 2026 Todos los derechos reservados."
+        )
+        await query.edit_message_text(about_message, parse_mode='Markdown')
+        
+    elif query.data.startswith('format_'):
+        format_type = query.data.split('_')[1]
+        keyboard = [
+            [InlineKeyboardButton("🔙 Volver", callback_data='back_to_format')]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        
+        format_instructions = {
+            'raw': "📝 *Formato Raw Cookie Header*\n\n"
+                   "Pega tu cookie en este formato:\n"
+                   "`Cookie: NetflixId=xxx; SecureNetflixId=yyy; nfvdid=zzz`",
+            'netscape': "📄 *Formato Netscape Export*\n\n"
+                       "Pega tus cookies en formato Netscape:\n"
+                       ".netflix.com\tTRUE\t/\tTRUE\t1735689600\tNetflixId\tabc123\n"
+                       ".netflix.com\tTRUE\t/\tTRUE\t1735689600\tSecureNetflixId\tdef456",
+            'json': "📦 *Formato JSON Array*\n\n"
+                   "Pega tus cookies en formato JSON:\n"
+                   '[{"name": "NetflixId", "value": "abc123"}, {"name": "SecureNetflixId", "value": "def456"}]',
+            'keyvalue': "🔑 *Formato Key=Value Pairs*\n\n"
+                       "Pega tus cookies en formato clave=valor:\n"
+                       "`NetflixId=abc123; SecureNetflixId=def456; nfvdid=ghi789`"
+        }
+        
+        await query.edit_message_text(
+            f"{format_instructions.get(format_type, 'Selecciona un formato válido.')}\n\n"
+            "*Ahora pega tus cookies en el chat.*",
+            parse_mode='Markdown',
+            reply_markup=reply_markup
+        )
+        
+        # Guardar el formato elegido en el contexto del usuario
+        context.user_data['selected_format'] = format_type
+        
+    elif query.data == 'back_to_format':
+        keyboard = [
+            [InlineKeyboardButton("📝 Raw Cookie Header", callback_data='format_raw')],
+            [InlineKeyboardButton("📄 Netscape Export", callback_data='format_netscape')],
+            [InlineKeyboardButton("📦 JSON Array", callback_data='format_json')],
+            [InlineKeyboardButton("🔑 Key=Value Pairs", callback_data='format_keyvalue')]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        
+        await query.edit_message_text(
+            "📋 *Selecciona el formato de tus cookies:*\n\n"
+            "El bot detectará automáticamente el formato si no estás seguro.",
+            parse_mode='Markdown',
+            reply_markup=reply_markup
+        )
+
+
+async def cookie_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Maneja la entrada de texto después de elegir un formato"""
     user_id = update.effective_user.id
     now = time.time()
     
@@ -412,13 +545,13 @@ async def check_cookie(update: Update, context: ContextTypes.DEFAULT_TYPE):
         profiles = await get_profiles(cookies, desktop_token or mobile_token)
         
         # Construir mensaje de respuesta
-        response = "✅ **Cookie Válida**\n\n"
+        response = "✅ *Cookie Válida*\n\n"
         response += f"📱 *Móvil:* {mobile_url}\n"
         response += f"🖥️ *Escritorio:* {desktop_url}\n"
         response += f"📺 *TV:* {tv_url}\n\n"
         
         if account_info:
-            response += "**Detalles de la Cuenta:**\n"
+            response += "*Detalles de la Cuenta:*\n"
             response += f"👤 *Nombre:* {account_info.get('profile_name', 'N/A')}\n"
             response += f"📧 *Email:* {account_info.get('email', 'N/A')}\n"
             response += f"🌍 *País:* {account_info.get('country', 'N/A')}\n"
@@ -437,41 +570,31 @@ async def check_cookie(update: Update, context: ContextTypes.DEFAULT_TYPE):
             response += "\n⚠️ No se pudieron obtener todos los detalles de la cuenta.\n"
         
         if profiles:
-            response += "\n**Perfiles:**\n"
+            response += "\n*Perfiles:*\n"
             for i, profile in enumerate(profiles[:5], 1):  # Limitar a 5 perfiles
                 response += f"{i}. {profile['name']}\n"
             if len(profiles) > 5:
                 response += f"... y {len(profiles) - 5} más\n"
         
-        await processing_msg.edit_text(response, parse_mode='Markdown')
+        # Crear botones para copiar enlaces
+        keyboard = [
+            [InlineKeyboardButton("📋 Copiar Móvil", switch_inline_query_current_chat=mobile_url)],
+            [InlineKeyboardButton("🖥️ Copiar Escritorio", switch_inline_query_current_chat=desktop_url)],
+            [InlineKeyboardButton("📺 Copiar TV", switch_inline_query_current_chat=tv_url)]
+        ]
+        reply_markup = InlineKeyboardMarkup(keyboard)
+        
+        await processing_msg.edit_text(response, parse_mode='Markdown', reply_markup=reply_markup)
         
     except Exception as e:
         logger.error(f"Error checking cookie: {str(e)}", exc_info=True)
         await processing_msg.edit_text(f"❌ Error inesperado: {str(e)}")
 
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Comando /start"""
-    welcome_message = (
-        "🎬 **Bienvenido al Bot Verificador de Cookies de Netflix**\n\n"
-        "Envía tus cookies en cualquier formato soportado y obtén:\n"
-        "• Validación instantánea\n"
-        "• Enlaces de sesión para móvil, escritorio y TV\n"
-        "• Detalles completos de la cuenta\n\n"
-        "**Formatos soportados:**\n"
-        "• Raw Cookie Header\n"
-        "• Netscape Export\n"
-        "• JSON Array\n"
-        "• Key=Value Pairs\n\n"
-        "¡Envía tus cookies ahora!"
-    )
-    await update.message.reply_text(welcome_message, parse_mode='Markdown')
-
-
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Comando /help"""
     help_message = (
-        "📖 **Ayuda del Bot**\n\n"
+        "📖 *Ayuda del Bot*\n\n"
         "**Cómo usar:**\n"
         "1. Envía tus cookies de Netflix\n"
         "2. El bot las verificará automáticamente\n"
@@ -545,7 +668,8 @@ def main():
     # Handlers
     application.add_handler(CommandHandler('start', start))
     application.add_handler(CommandHandler('help', help_command))
-    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, check_cookie))
+    application.add_handler(CallbackQueryHandler(button_handler))
+    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, cookie_input))
     
     # Iniciar el polling
     logger.info("Bot iniciado en modo polling")

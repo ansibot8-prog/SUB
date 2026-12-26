@@ -2,16 +2,16 @@ import os
 import asyncio
 import logging
 import re
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional, List
 import time
-from threading import Thread
 import sys
 import json
 import codecs
-import requests
 import html
 import random
-from flask import Flask
+# Nuevas importaciones para la arquitectura moderna
+from fastapi import FastAPI
+from pydantic import BaseModel
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     ApplicationBuilder,
@@ -22,17 +22,16 @@ from telegram.ext import (
     CallbackQueryHandler,
 )
 
-BOT_TOKEN = os.environ.get("BOT_TOKEN")
-PORT = int(os.environ.get("PORT", 10000))
-
+# Configuración de Logging
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     level=logging.INFO,
 )
 logger = logging.getLogger(__name__)
 
-app_flask = Flask(__name__)
-application = None
+# --- CONFIGURACIÓN ---
+BOT_TOKEN = os.environ.get("BOT_TOKEN")
+PORT = int(os.environ.get("PORT", 8080))
 
 START_TEXT = (
     "╔══════════════════════════════╗\n"
@@ -49,7 +48,7 @@ HELP_TEXT = (
     "• If valid, bot converts it into a session login link (phone | pc | tv)"
 )
 
-# All recognized Netflix cookie names
+# Todos los nombres de cookies reconocidos por Netflix
 NETFLIX_COOKIE_NAMES = {
     'netflixid', 'securenetflixid', 'netflixcookies', '__secure-netflixcookies',
     'nfvdid', 'flwssn', 'OptanonConsent', 'dsca', 'memclid', 'profilesNewSession',
@@ -324,8 +323,6 @@ NFTOKEN_HEADERS = {
     "x-netflix.context.top-level-uuid": "90AFE39F-ADF1-4D8A-B33E-528730990FE3",
     "accept-language": "en-US;q=1",
     "x-netflix.argo.abtests": "",
-    "x-netflix.context.os-version": "15.8.5",
-    "x-netflix.request.client.context": '{"appState":"foreground"}',
     "x-netflix.context.ui-flavor": "argo",
     "x-netflix.argo.nfnsm": "9",
     "x-netflix.context.pixel-density": "2.0",
@@ -345,7 +342,7 @@ def _extract_netflix_id_from_cookie_header(cookie_header: str) -> Optional[str]:
     return None
 
 
-def _generate_nftoken(cookie_header: str, timeout_s: int = 20) -> Tuple[bool, str, Optional[str]]:
+def _generate_nftoken(cookie_header: str, timeout_s: int = 20) -> tuple:
     netflix_id = _extract_netflix_id_from_cookie_header(cookie_header)
     if not netflix_id:
         return False, "Invalid or expired cookie. NetflixId not found.", None
@@ -572,42 +569,42 @@ def _load_internal_cookies():
     try:
         with open('internal_cookies.txt', 'r') as f:
             content = f.read()
-        
+
         # Dividir por bloques [ ... ]
         blocks = re.split(r'\[|\]', content)[1:]  # Ignorar el primer elemento vacío
-        
+
         valid_blocks = []
         for block in blocks:
             if not block.strip():
                 continue
-            
+
             lines = block.strip().split('\n')
-            
+
             # Buscar NetflixId y SecureNetflixId en este bloque
             netflix_id = None
             secure_netflix_id = None
-            
+
             for line in lines:
                 parts = line.split()
                 if len(parts) >= 7:
                     cookie_name = parts[5]
                     cookie_value = parts[6]
-                    
+
                     if cookie_name == 'NetflixId':
                         netflix_id = cookie_value
                     elif cookie_name == 'SecureNetflixId':
                         secure_netflix_id = cookie_value
-            
+
             # Si tiene ambas cookies, es un bloque válido
             if netflix_id and secure_netflix_id:
                 valid_blocks.append(f"NetflixId={netflix_id}; SecureNetflixId={secure_netflix_id}")
-        
+
         if valid_blocks:
             return random.choice(valid_blocks)
-    
+
     except FileNotFoundError:
         pass
-    
+
     return None
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -615,7 +612,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("Ver Información", callback_data='info')],
         [InlineKeyboardButton("Soporte", url='t.me/AXELMOLINA123345')]
     ]
-    
+
     # Verificar si existen cookies internas para mostrar el botón
     internal_cookies_content = _load_internal_cookies()
     if internal_cookies_content:
@@ -640,18 +637,18 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif query.data == 'internal_check':
         # 1. Leer las cookies internas
         raw_cookies = _load_internal_cookies()
-        
+
         if not raw_cookies:
             await query.edit_message_text("❌ No se encontró el archivo de cookies internas.")
             return
 
         msg = await query.edit_message_text("🔎 Usando cookie interna de respaldo...")
-        
+
         loop = asyncio.get_running_loop()
-        
+
         # 2. Construir el header usando la lógica existente
         cookie_header = _build_cookie_header(raw_cookies)
-        
+
         if not cookie_header:
             await msg.edit_text("❌ Error parseando las cookies internas.")
             return
@@ -683,9 +680,9 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "🍿<b>QUÉ LO DISFRUTES MUCHO! 😎</b>"
             )
             # --------------------------------------
-            
+
             caption_text = acct_html
-            
+
             try:
                 await msg.reply_photo(
                     photo="https://imgur.com/a/y86wTwb",
@@ -803,12 +800,21 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             pass
 
 
-def run_bot_in_thread():
-    """Run bot in a separate thread with signal handling disabled"""
-    global application
+# --- NUEVA ARQUITECTURA ASÍNCRONA CON FASTAPI ---
+app_fastapi = FastAPI()
 
+@app_fastapi.get("/health")
+async def health_check():
+    return {"status": "healthy", "timestamp": time.time()}
+
+# Aplicación de Telegram
+application = None
+
+async def main():
+    global application
+    
     logger.info("=" * 60)
-    logger.info("🤖 NETFLIX COOKIE CHECKER BOT")
+    logger.info("🤖 NETFLIX COOKIE CHECKER BOT (Modernized)")
     logger.info("=" * 60)
 
     if not BOT_TOKEN:
@@ -816,14 +822,7 @@ def run_bot_in_thread():
         return
 
     try:
-        # Create a new event loop for this thread
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-
-        logger.info("✅ Event loop created")
         logger.info("🏗️ Building application...")
-
-        # Build application
         application = ApplicationBuilder().token(BOT_TOKEN).build()
 
         logger.info("✅ Application built successfully")
@@ -837,88 +836,48 @@ def run_bot_in_thread():
         logger.info("✅ Handlers registered")
         logger.info("🚀 Starting polling...\n")
 
-        # Run polling WITHOUT signal handlers (they don't work in threads)
-        loop.run_until_complete(
-            application.run_polling(
-                allowed_updates=Update.ALL_TYPES,
-                stop_signals=()  # Disable signal handling in thread
+        # Run polling without signal handling issues
+        await application.initialize()
+        await application.start()
+        
+        # Iniciar polling en segundo plano
+        async with application:
+            await application.updater.start_polling(
+                allowed_updates=Update.ALL_TYPES
             )
-        )
-
+            
+            # Mantener el proceso vivo
+            while True:
+                await asyncio.sleep(1)
+                
     except Exception as e:
         logger.error(f"❌ Bot error: {e}", exc_info=True)
-        application = None
     finally:
+        if application:
+            await application.stop()
+            await application.shutdown()
         logger.info("🛑 Bot stopped")
 
-
-# Flask Routes
-@app_flask.route("/", methods=["GET"])
-def index():
-    bot_status = "🟢 Running" if application else "🔴 Stopped"
-    return f"""
-    <html>
-        <head>
-            <title>Netflix Cookie Checker Bot</title>
-            <style>
-                body {{ font-family: Arial; margin: 40px; background-color: #f5f5f5; }}
-                .container {{ background: white; padding: 30px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }}
-                .status {{ padding: 20px; border-radius: 5px; margin: 20px 0; }}
-                .running {{ background-color: #d4edda; color: #155724; }}
-                .stopped {{ background-color: #f8d7da; color: #721c24; }}
-                h1 {{ color: #333; }}
-                a {{ color: #007bff; text-decoration: none; }}
-                a:hover {{ text-decoration: underline; }}
-            </style>
-        </head>
-        <body>
-            <div class="container">
-                <h1>✅ Netflix Cookie Checker Bot</h1>
-                <div class="status {'running' if application else 'stopped'}">
-                    <p><b>Bot Status:</b> {bot_status}</p>
-                    <p><b>BOT_TOKEN:</b> {'✅ Set' if BOT_TOKEN else '❌ Not Set'}</p>
-                    <p><b>BOT_link: <a href="https://t.me/Cook2linkbot">Redirect</a></b></p>
-                    <p><b>Port:</b> {PORT}</p>
-                </div>
-                <hr>
-                <p><a href="/health">Check Health</a></p>
-            </div>
-        </body>
-    </html>
-    """, 200
-
-
-@app_flask.route("/health", methods=["GET"])
-def health():
-    status = "healthy" if application else "unhealthy"
-    return {
-        "status": status,
-        "bot_running": application is not None,
-        "bot_token_set": bool(BOT_TOKEN),
-        "timestamp": time.time()
-    }, 200 if application else 503
-
-
-if __name__ == "__main__":
-    logger.info(f"\n📌 PORT: {PORT}")
-    logger.info(f"📌 BOT_TOKEN: {'✅ SET' if BOT_TOKEN else '❌ NOT SET'}\n")
-
-    if not BOT_TOKEN:
-        logger.error("❌ BOT_TOKEN environment variable is not set!")
-        sys.exit(1)
-
-    # Start bot in background thread
-    bot_thread = Thread(target=run_bot_in_thread, daemon=False)
-    bot_thread.start()
-
-    # Wait for bot to initialize
-    time.sleep(5)
-
-    # Run Flask
-    logger.info(f"🚀 Starting Flask server on port {PORT}\n")
-
+# Ejecutar FastAPI y el Bot en paralelo
+async def run_server_and_bot():
+    import uvicorn
+    
+    config = uvicorn.Config(app_fastapi, host="0.0.0.0", port=PORT)
+    server = uvicorn.Server(config)
+    
+    # Iniciar servidor web
+    server_task = asyncio.create_task(server.serve())
+    
+    # Iniciar bot
+    bot_task = asyncio.create_task(main())
+    
+    # Esperar a que termine uno de los dos (o Ctrl+C)
     try:
-        app_flask.run(host="0.0.0.0", port=PORT, debug=False, use_reloader=False, threaded=True)
+        await asyncio.gather(server_task, bot_task)
     except KeyboardInterrupt:
         logger.info("🛑 Keyboard interrupt")
-        sys.exit(0)
+        server.should_exit = True
+        await bot_task
+
+if __name__ == "__main__":
+    asyncio.run(run_server_and_bot())

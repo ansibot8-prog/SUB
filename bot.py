@@ -162,7 +162,7 @@ def _check_netflix_cookie(cookie_text):
 
     try:
         # Intentar obtener perfil
-        r = session.get("https://www.netflix.com/api/sherlock/manifest", headers={'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K')})
+        r = session.get("https://www.netflix.com/api/sherlock/manifest", headers={"User-Agent": "Mozilla/5.0 (Linux; Android 10; KFTHWI)"})
         if r.status_code == 200:
             data = r.json()
             profiles = data.get('profiles', [])

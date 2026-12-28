@@ -313,7 +313,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 await context.bot.send_photo(
                     chat_id=msg.chat_id,
                     photo="https://imgur.com/a/xnX2Fxq", # URL directa de la imagen (asegúrate que sea .png/jpg directo)
-                    caption=caption_text,
+                    caption=eln_text,
                     parse_mode="HTML",
                 )
                 # Opcional: Borrar el mensaje de "Verificando..."
@@ -501,8 +501,21 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             "🍿<b>QUÉ LO DISFRUTES MUCHO! 😎</b>"
         )
 
-        await msg.edit_text(acct_html, parse_mode="HTML")
-        
+                try:
+            # Enviamos la foto con el texto como caption
+            await context.bot.send_photo(
+                chat_id=update.message.chat_id,
+                photo="https://imgur.com/a/xnX2Fxq", # URL directa de la imagen (asegúrate que sea .png o .jpg directo)
+                caption=acct_html,
+                parse_mode="HTML"
+            )
+            # Opcional: Borrar el mensaje de "Comprobando..." para que no quede basura
+            await msg.delete()
+        except Exception as e:
+            logger.error(f"Error sending photo in personal check: {e}")
+            # Si falla, fallback al texto normal
+            await msg.edit_text(acct_html, parse_mode="HTML")
+
         # Guardar en BD
         netflix_id = _extract_netflix_id_from_cookie_header(cookie_header)
         secure_id = ""

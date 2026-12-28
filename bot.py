@@ -215,11 +215,11 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text("ℹ️ Este bot verifica cookies de Netflix y te da acceso directo.")
 
     # --- BOTÓN PRINCIPAL: ACCESO GRATUITO (Abre submenú) ---
-    elif query.data == 'free_access':
+        elif query.data == 'free_access':
         sub_keyboard = [
             [InlineKeyboardButton("📱Phone", callback_data='access_phone')],
             [InlineKeyboardButton("💻PC", callback_data='access_pc')],
-            [InlineKeyboardButton("📺TV", callback_data='access_tv')], # Placeholder por ahora
+            [InlineKeyboardButton("📺TV", callback_data='access_tv')], 
             [InlineKeyboardButton("⬅️ Volver", callback_data='back_to_main')]
         ]
         reply_markup = InlineKeyboardMarkup(sub_keyboard)
@@ -232,7 +232,6 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             reply_markup=reply_markup
         )
 
-    # --- BOTÓN PRINCIPAL: COMPROBAR COOKIES PERSONALES ---
     elif query.data == 'check_personal':
         back_keyboard = [[InlineKeyboardButton("⬅️ Volver", callback_data='back_to_main')]]
         await query.edit_message_text(
@@ -246,7 +245,6 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             reply_markup=InlineKeyboardMarkup(back_keyboard)
         )
 
-    # --- VOLVER AL MENÚ PRINCIPAL ---
     elif query.data == 'back_to_main':
         main_keyboard = [
             [InlineKeyboardButton("🔒Acceso gratuito", callback_data='free_access')],
@@ -255,6 +253,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ]
         reply_markup = InlineKeyboardMarkup(main_keyboard)
         await query.edit_message_text(START_TEXT, parse_mode="Markdown", reply_markup=reply_markup)
+        
+    # ... (mantén el resto de tu lógica de access_phone, access_pc, etc.)
 
     # --- SUBMENÚ: PHONE (Lógica interna) ---
     elif query.data == 'access_phone':

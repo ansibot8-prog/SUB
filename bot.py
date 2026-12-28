@@ -104,83 +104,123 @@ def increment_credit_usage(user_id):
     conn.commit()
     conn.close()
 
-# --- GESTIÓN DE SPAM Y BANEOS (MEJORADA) ---
-# Usamos un sistema de bloqueo físico para evitar errores de memoria
-SPAM_THRESHOLD = 3         # Cuántos mensajes rápidos antes de silenciar
-SPAM_WINDOW = 5            # Segundos para considerarlos spam
-SPAM_DURATION = 1800       # Minutos de silencio (30 min)
+# --- GESTIÓN DE SPAM Y BANEOS ---
+user_last_message_time = {}
+USER_SPAM_LIMIT_SECONDS = 5 # Tiempo mínimo entre mensajes para contar como spam
 
-def check_and_lock_spam(user_id, chat_id):
-    """
-    Verifica si el usuario debe ser silenciado usando archivos físicos.
-    Devuelve: 
-    - 'banned': Si está bloqueado.
-    - 'warning': Si está recibiendo una advertencia.
-    - 'ok': Si puede seguir.
-    """
-    lock_file = f"spam_lock_{chat_id}.txt"
-    
-    # 1. Si ya está bloqueado físicamente
-    if os.path.exists(lock_file):
-        try:
-            with open(lock_file, 'r') as f:
-                unlock_time = float(f.read().strip())
-            
-            if time.time() < unlock_time:
-                # Sigue bloqueado
-                return 'banned'
-            else:
-                # Expiró el bloqueo, lo limpiamos
-                os.remove(lock_file)
-        except:
-            pass
-
-    # 2. Lógica de contador de mensajes en memoria
+def check_spam(user_id):
     current_time = time.time()
-    if not hasattr(check_and_lock_spam, 'message_log'):
-        check_and_lock_spam.message_log = {}
-    
-    if user_id not in check_and_lock_spam.message_log:
-        check_and_lock_spam.message_log[user_id] = []
-    
-    # Agregar tiempo actual
-    check_and_lock_spam.message_log[user_id].append(current_time)
-    
-    # Limpiar logs viejos
-    check_and_lock_spam.message_log[user_id] = [t for t in check_and_lock_spam.message_log[user_id] if current_time - t < SPAM_WINDOW]
-    
-    count = len(check_and_lock_spam.message_log[user_id])
-    
-    if count > SPAM_THRESHOLD:
-        # Crear archivo de bloqueo físico
-        with open(lock_file, 'w') as f:
-            f.write(str(current_time + SPAM_DURATION))
-        
-        # Actualizar DB también por seguridad
-        conn = sqlite3.connect(DB_FILE)
-        c = conn.cursor()
-        ban_until = str(current_time + SPAM_DURATION)
-        c.execute("UPDATE OR IGNORE spam_warnings SET warning_count=3, is_banned_until=? WHERE user_id=?", (ban_until, user_id))
-        if c.rowcount == 0:
-             c.execute("INSERT INTO spam_warnings (user_id, warning_count, is_banned_until) VALUES (?, 3, ?)", (user_id, ban_until))
-        conn.commit()
-        conn.close()
-        
-        return 'banned'
-    
-    elif count == SPAM_THRESHOLD:
-        # Es el momento exacto del límite, avisamos
-        conn = sqlite3.connect(DB_FILE)
-        c = conn.cursor()
-        c.execute("UPDATE OR IGNORE spam_warnings SET warning_count=? WHERE user_id=?", (count, user_id))
-        if c.rowcount == 0:
-             c.execute("INSERT INTO spam_warnings (user_id, warning_count) VALUES (?, ?)", (user_id, count))
-        conn.commit()
-        conn.close()
-        return 'warning'
-        
-    return 'ok'
+    last_time = user_last_message_time.get(user_id, 0)
+    if current_time - last_time < USER_SPAM_LIMIT_SECONDS:
+        return True
+    return False
 
+def update_spam_status(user_id):
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("SELECT warning_count, is_banned_until FROM spam_warnings WHERE user_id=?", (user_id,))
+    row = c.fetchone()
+
+    warnings = row[0] if row else 0
+    ban_until = row[1] if row else None
+
+    if ban_until:
+        ban_timestamp = float(ban_until)
+        if time.time() < ban_timestamp:
+            conn.close()
+            return "banned"
+        else:
+            c.execute("UPDATE spam_warnings SET warning_count=0, is_banned_until=NULL WHERE user_id=?", (user_id,))
+            conn.commit()
+
+    warnings += 1
+    if warnings >= 3:
+        ban_until = str(time.time() + 1800) # 30 minutos
+        c.execute("UPDATE OR IGNORE spam_warnings SET warning_count=?, is_banned_until=? WHERE user_id=?", (warnings, ban_until, user_id))
+        if c.rowcount == 0:
+             c.execute("INSERT INTO spam_warnings (user_id, warning_count, is_banned_until) VALUES (?, ?, ?)", (user_id, warnings, ban_until))
+    else:
+        c.execute("UPDATE OR IGNORE spam_warnings SET warning_count=? WHERE user_id=?", (warnings, user_id))
+        if c.rowcount == 0:
+             c.execute("INSERT INTO spam_warnings (user_id, warning_count) VALUES (?, ?)", (user_id, warnings))
+
+    conn.commit()
+    conn.close()
+
+    if warnings >= 3:
+        return "banned"
+    elif warnings > 0:
+        return f"⚠️ Advertencia {warnings}/3. Si sigues así, te bloquearé 30 min."
+    return "ok"
+
+def record_message_time(user_id):
+    user_last_message_time[user_id] = time.time()
+
+# --- GESTIÓN DE PROXIES ROTATIVOS ---
+PROXY_LIST = []
+try:
+    with open('proxies.txt', 'r') as f:
+        for line in f:
+            proxy = line.strip()
+            if proxy:
+                PROXY_LIST.append(proxy)
+except FileNotFoundError:
+    pass
+
+PROXY_INDEX = 0
+
+def get_next_proxy():
+    global PROXY_INDEX
+    if not PROXY_LIST:
+        return None
+    proxy = PROXY_LIST[PROXY_INDEX]
+    PROXY_INDEX = (PROXY_INDEX + 1) % len(PROXY_LIST)
+    return f"http://{proxy}"
+
+def make_request_with_fallback(url, params=None, headers=None, timeout=25, method='GET'):
+    """
+    Intenta hacer una petición con un proxy. Si falla, rota al siguiente.
+    """
+    attempts = 0
+    total_proxies = len(PROXY_LIST)
+    
+    while attempts <= total_proxies:
+        proxy_url = get_next_proxy()
+        
+        proxies = {
+            'http': proxy_url,
+            'https': proxy_url
+        } if proxy_url else {}
+
+        try:
+            if method == 'GET':
+                response = requests.get(
+                    url, 
+                    params=params, 
+                    headers=headers, 
+                    timeout=timeout, 
+                    proxies=proxies, 
+                    verify=False
+                )
+            else:
+                response = requests.post(
+                    url, 
+                    json=params, 
+                    headers=headers, 
+                    timeout=timeout, 
+                    proxies=proxies, 
+                    verify=False
+                )
+            
+            # Si llegamos aquí, la petición fue exitosa (incluso si es 404/500, conectó bien)
+            return response
+            
+        except Exception as e:
+            # Si hay error de conexión/timeout, intentamos con el siguiente proxy
+            logger.debug(f"Proxy failed: {str(e)[:50]}... trying next...")
+            attempts += 1
+            
+    return None
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 PORT = int(os.environ.get("PORT", 10000))
@@ -462,14 +502,17 @@ def _generate_nftoken(cookie_header: str, timeout_s: int = 20) -> Tuple[bool, st
     headers["Cookie"] = f"NetflixId={netflix_id}"
 
     try:
-        r = requests.get(
+        # Usamos la función de fallback con proxy
+        r = make_request_with_fallback(
             NFTOKEN_API_URL,
             params=NFTOKEN_QUERY_PARAMS,
             headers=headers,
-            timeout=timeout_s,
-            verify=False,
+            timeout=timeout_s
         )
-        r.raise_for_status()
+        
+        if r is None:
+            return False, "All proxies failed to connect.", None
+
         data = r.json()
 
         td = ((((data.get("value") or {}).get("account") or {}).get("token") or {}).get("default") or {})
@@ -514,9 +557,7 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
     if not cookie_dict.get("NetflixId"):
         return {"ok": False, "reason": "No NetflixId found in cookies"}
 
-    session = requests.Session()
-    session.cookies.update(cookie_dict)
-
+    # Usamos requests estándar pero con nuestra función de fallback para cada URL
     headers = {
         "User-Agent": SAFARI_USER_AGENT,
         "Accept": "text/html,application/xhtml+xml",
@@ -535,8 +576,10 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
 
     for url in urls:
         try:
-            r = session.get(url, headers=headers, timeout=timeout_s, allow_redirects=True, verify=False)
-            if r.status_code == 200 and r.text:
+            # Aquí usamos make_request_with_fallback en lugar de session.get directo
+            r = make_request_with_fallback(url, headers=headers, timeout=timeout_s)
+            
+            if r and r.status_code == 200 and r.text:
                 if "accountOwnerName" in r.text or "firstName" in r.text or "membershipStatus" in r.text:
                     resp = r
                     txt = r.text
@@ -609,8 +652,9 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
 
     profiles: list = []
     try:
-        rp = session.get("https://www.netflix.com/ManageProfiles", timeout=15, verify=False)
-        if rp.status_code == 200:
+        # También aplicamos fallback a la petición de perfiles
+        rp = make_request_with_fallback("https://www.netflix.com/ManageProfiles", timeout=15)
+        if rp and rp.status_code == 200:
             profiles += re.findall(r'"profileName"\s*:\s*"([^"]+)"', rp.text or "")
             if not profiles:
                 profiles += re.findall(r'"displayName"\s*:\s*"([^"]+)"', rp.text or "")
@@ -769,25 +813,19 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             return
 
         user_id = update.effective_user.id
-        chat_id = update.effective_chat.id if update.effective_chat else user_id
 
-        # 1. Verificar Spam (AHORA USANDO ARCHIVOS FÍSICOS)
-        spam_status = check_and_lock_spam(user_id, chat_id)
-        
-        if spam_status == 'banned':
-            # Si está baneado, respondemos y SALIMOS. No hay vuelta atrás.
-            await update.message.reply_text("🔇 Spam detectado. Silenciado por 30 minutos.")
-            return
-        
-        if spam_status == 'warning':
-            await update.message.reply_text("⚠️ Advertencia 1/3. Si sigues así, te bloquearé 30 min.")
+        # 1. Verificar Spam
+        record_message_time(user_id)
+        if check_spam(user_id):
+            status = update_spam_status(user_id)
+            if status == "banned":
+                await update.message.reply_text("🔇 Spam detectado. Silenciado por 30 minutos.")
+                return
+            elif status.startswith("⚠️"):
+                await update.message.reply_text(status)
 
         # 2. Verificar Privacidad (Solo Creator puede escribir privado)
-        # Esta lógica sigue siendo válida para grupos vs privado
         if update.effective_chat and update.effective_chat.type == "private" and user_id != CREATOR_ID:
-            # Si quieres que el creador TAMBIÉN pueda usarlo en privado sin restricciones,
-            # asegúrate de que CREATOR_ID sea correcto.
-            # Si quieres que incluso el creador respete el spam, quita este 'if'.
             await update.message.reply_text("🔒 Solo el Creador tiene acceso a privacidad.")
             return
 

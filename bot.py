@@ -660,6 +660,10 @@ def _load_internal_cookies():
     return None
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # Filtro de privacidad estricto para el comando /start
+    if update.effective_chat and update.effective_chat.type == "private" and update.effective_user.id != CREATOR_ID:
+        return # Se hace completamente sordo si no eres el Creador
+    
     keyboard = [
         [InlineKeyboardButton("Ver Información", callback_data='info')],
         [InlineKeyboardButton("Soporte", url='t.me/AXELMOLINA123345')]

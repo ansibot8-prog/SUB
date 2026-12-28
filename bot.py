@@ -170,6 +170,8 @@ application = None
 
 init_db()
 
+# --- CONFIGURACIÓN DE TEXTO Y MENÚS ---
+
 START_TEXT = (
     "╔══════════════════════════════╗\n"
     "║   🎬  C H E C K E R  B O T  🎬 ║\n"
@@ -181,32 +183,20 @@ START_TEXT = (
     "Bot by: @AXELMOLINA123345"
 )
 
-# ... (resto del código igual hasta llegar a la función start)
+# ... (El resto del código hasta la función start permanece igual)
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # Filtro de privacidad estricto para el comando /start
     if update.effective_chat and update.effective_chat.type == "private" and update.effective_user.id != CREATOR_ID:
         return # Se hace completamente sordo si no eres el Creador
 
-    # Menú de botones solicitado:
-    # 1. Acceso gratuito
-    # 2. (Espacio vacío o botón intermedio si lo prefieres, aquí pondré 'Ver Información' como segundo)
-    # 3. Comprobar Cookies Personales
-    # 4. Soporte
-    
+    # Menú principal con los botones solicitados
     keyboard = [
         [InlineKeyboardButton("🔒Acceso gratuito", callback_data='free_access')],
-        [InlineKeyboardButton("📋 Ver Info", callback_data='info')], # Segundo botón para rellenar
         [InlineKeyboardButton("🔎Comprobar Cookies Personales", callback_data='check_personal')],
         [InlineKeyboardButton("🛒Soporte", url='t.me/AXELMOLINA123345')]
     ]
     
-    internal_cookies_content = _load_internal_cookies()
-    if internal_cookies_content:
-        # Si quieres que el botón de cookies internas aparezca también, agrégalo aquí.
-        # Por ahora, mantengo la estructura solicitada arriba.
-        pass 
-
     reply_markup = InlineKeyboardMarkup(keyboard)
     try:
         logger.info(f"📱 /start from {update.effective_user.id}")
@@ -214,11 +204,115 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         logger.error(f"Error in start: {e}")
 
-# Nota: Asegúrate de agregar handlers para los nuevos callback_data si vas a darles función después.
-# Por ejemplo:
-# application.add_handler(CallbackQueryHandler(button_handler)) 
-# Ya existe, así que solo necesitas actualizar button_handler más adelante cuando quieras programar las acciones.
+# ... (El resto del código hasta button_handler permanece igual)
 
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    
+    if query.data == 'info':
+        await query.edit_message_text("ℹ️ Este bot verifica cookies de Netflix y te da acceso directo.")
+    elif query.data == 'support':
+        await query.edit_message_text("🤝 Soporte: @AXELMOLINA123345")
+    elif query.data == 'internal_check':
+        raw_cookies = _load_internal_cookies()
+        if not raw_cookies:
+            await query.edit_message_text("❌ No se encontró el archivo de cookies internas.")
+            return
+        msg = await query.edit_message_text("🔎 Usando cookie interna de respaldo...")
+        loop = asyncio.get_running_loop()
+        cookie_header = _build_cookie_header(raw_cookies)
+        if not cookie_header:
+            await msg.edit_text("❌ Error parseando las cookies internas.")
+            return
+        ok, detail, nftoken = await loop.run_in_executor(None, _generate_nftoken, cookie_header)
+        if ok and nftoken:
+            acct = await loop.run_in_executor(None, _check_netflix_cookie, cookie_header)
+            phone_link = f"https://www.netflix.com/unsupported?nftoken={nftoken}"
+            desktop_link = f"https://www.netflix.com/browse?nftoken={nftoken}"
+            tv_link = f"https://www.netflix.com/tv8?nftoken={nftoken}"
+            acct_html = (
+                "<b>✅ Cookie Interna Válida (Respaldo)</b>\n\n"
+                "<b>Detalles de la cuenta:</b>\n"
+                f"• Nombre: {html.escape(str(acct.get('name','Desconocido')))}\n"
+                f"• Plan: {html.escape(str(acct.get('plan','Desconocido')))}\n"
+                f"• Perfiles: {html.escape(str(acct.get('profiles','Desconocido')))}\n"
+                f"• País: {html.escape(str(acct.get('country','Desconocido')))}\n"
+                f"• Correo: {html.escape(str(acct.get('email','Desconocido')))}\n\n"
+                "<b>Enlaces de acceso:</b>\n"
+                f"📱 Phone: <a href=\"{phone_link}\">Abrir enlace</a>\n"
+                f"🖥️ PC: <a href=\"{desktop_link}\">Abrir enlace</a>\n"
+                f"📺 TV: <a href=\"{tv_link}\">Abrir enlace</a>\n\n"
+                "🍿<b>QUÉ LO DISFRUTES MUCHO! 😎</b>"
+            )
+            caption_text = acct_html
+            try:
+                await msg.reply_photo(
+                    photo="https://imgur.com/a/y86wTwb",
+                    caption=caption_text,
+                    parse_mode="HTML"
+                )
+                await msg.delete()
+            except Exception as e:
+                logger.error(f"Error enviando foto internal: {e}")
+                await msg.edit_text(caption_text, parse_mode="HTML")
+        else:
+            await msg.edit_text(f"❌ La cookie interna expiró o es inválida: {detail}")
+            
+    # NUEVOS BOTONES AGREGADOS
+    elif query.data == 'free_access':
+        # Submenú de Acceso Gratuito
+        sub_keyboard = [
+            [InlineKeyboardButton("📱Inicio de sesión en Netflix por teléfono", url="https://www.netflix.com/login")],
+            [InlineKeyboardButton("🖥Inicio de sesión en Netflix por PC", url="https://www.netflix.com/browse")],
+            [InlineKeyboardButton("📺Inicio de sesión en Netflix por TV", url="https://www.netflix.com/tv8")],
+            [InlineKeyboardButton("⬅️Regresar", callback_data='back_to_main')]
+        ]
+        reply_markup = InlineKeyboardMarkup(sub_keyboard)
+        await query.edit_message_text(
+            "╔══════════════════════════╗\n"
+            "║   🔒 ACCESO GRATUITO     ║\n"
+            "╚══════════════════════════╝\n\n"
+            "Elige uno 👇",
+            parse_mode="Markdown",
+            reply_markup=reply_markup
+        )
+        
+    elif query.data == 'check_personal':
+        # Menú de Comprobador Personal
+        await query.edit_message_text(
+            "╔══════════════════════════╗\n"
+            "║   🔎 COMPROBADOR COOKIES PERSONALES\n"
+            "╚══════════════════════════╝\n\n"
+            "ENVIAME TÚ COOKIE DE NETFLIX PARA COMPROBAR TÚ CUENTA Y DARTE ACCESO A TÚ CUENTA\n\n"
+            "NOTA: 🚫NO ME HAGO RESPONDABLE DEL MAL USO\n\n"
+            "TE DARÉ NFTOKEN: 📱PHONE, 🖥PC, 📺TV, YA LISTOS PARA USARSE 😎",
+            parse_mode="Markdown"
+        )
+        # Opcional: Agregar botón de regresar si quieres que pueda volver al menú principal desde aquí
+        back_keyboard = [[InlineKeyboardButton("⬅️Regresar", callback_data='back_to_main')]]
+        await query.edit_message_text(
+            "╔══════════════════════════╗\n"
+            "║   🔎 COMPROBADOR COOKIES PERSONALES\n"
+            "╚══════════════════════════╝\n\n"
+            "ENVIAME TÚ COOKIE DE NETFLIX PARA COMPROBAR TÚ CUENTA Y DARTE ACCESO A TÚ CUENTA\n\n"
+            "NOTA: 🚫NO ME HAGO RESPONDABLE DEL MAL USO\n\n"
+            "TE DARÉ NFTOKEN: 📱PHONE, 🖥PC, 📺TV, YA LISTOS PARA USARSE 😎",
+            parse_mode="Markdown",
+            reply_markup=InlineKeyboardMarkup(back_keyboard)
+        )
+
+    elif query.data == 'back_to_main':
+        # Volver al menú principal
+        main_keyboard = [
+            [InlineKeyboardButton("🔒Acceso gratuito", callback_data='free_access')],
+            [InlineKeyboardButton("🔎Comprobar Cookies Personales", callback_data='check_personal')],
+            [InlineKeyboardButton("🛒Soporte", url='t.me/AXELMOLINA123345')]
+        ]
+        reply_markup = InlineKeyboardMarkup(main_keyboard)
+        await query.edit_message_text(START_TEXT, parse_mode="Markdown", reply_markup=reply_markup)
+
+# ... (El resto del código handle_cookie_text, run_bot_in_thread, etc. permanece igual)
 HELP_TEXT = (
     "How it works:\n"
     "• Use /start then paste cookies.\n"

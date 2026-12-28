@@ -25,7 +25,7 @@ from telegram.ext import (
 
 # --- CONFIGURACIÓN DE BASE DE DATOS ---
 DB_FILE = "cookies_bot.db"
-CREATOR_ID = 8917082484  # TU ID AQUÍ
+CREATOR_ID = 8917082485  # TU ID AQUÍ
 
 def init_db():
     """Inicializa la base de datos si no existe."""

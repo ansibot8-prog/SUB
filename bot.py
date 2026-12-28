@@ -301,6 +301,14 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"📱 Phone: <a href=\"{phone_link}\">Abrir enlace</a>\n\n"
                 "🍿<b>QUÉ LO DISFRUTES MUCHO! 😎</b>"
             )
+            try:
+                # Enviamos la imagen con el texto como pie de foto
+                await msg.reply_photo(
+                    photo="https://imgur.com/a/y86wTwb",
+                    caption=acct_html,
+                    parse_mode="HTML",
+                    disable_notification=True
+                )
             await msg.edit_text(caption_text, parse_mode="HTML")
         else:
             await msg.edit_text(f"❌ La cookie interna expiró o es inválida: {detail}")

@@ -30,12 +30,12 @@ def init_db():
     """Inicializa la base de datos si no existe."""
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
-    c.execute('''CREATE TABLE IF NOT EXISTS accounts 
-                 (id INTEGER PRIMARY KEY AUTOINCREMENT, 
-                  netflix_id TEXT UNIQUE, 
-                  secure_netflix_id TEXT, 
-                  cookie_header TEXT, 
-                  status TEXT DEFAULT 'Pending', 
+    c.execute('''CREATE TABLE IF NOT EXISTS accounts
+                 (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  netflix_id TEXT UNIQUE,
+                  secure_netflix_id TEXT,
+                  cookie_header TEXT,
+                  status TEXT DEFAULT 'Pending',
                   last_checked TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
     conn.commit()
     conn.close()
@@ -49,7 +49,7 @@ def save_cookie_to_db(netflix_id, secure_id, cookie_text):
                   (netflix_id, secure_id, cookie_text))
     except sqlite3.IntegrityError:
         # Si ya existe, actualizamos el header y marcamos como activo
-        c.execute("UPDATE accounts SET cookie_header=?, status='Active' WHERE netflix_id=?", 
+        c.execute("UPDATE accounts SET cookie_header=?, status='Active' WHERE netflix_id=?",
                   (cookie_text, netflix_id))
     conn.commit()
     conn.close()
@@ -77,6 +77,19 @@ application = None
 
 # Inicializamos la DB al cargar
 init_db()
+
+# --- CARGA DE PROXIES ---
+PROXIES_LIST = []
+try:
+    with open('proxies.txt', 'r') as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith('#'):
+                PROXIES_LIST.append(line)
+except FileNotFoundError:
+    logger.warning("No se encontró proxies.txt, usando conexión directa.")
+
+PROXY_INDEX = 0
 
 START_TEXT = (
     "╔══════════════════════════════╗\n"
@@ -392,27 +405,49 @@ def _generate_nftoken(cookie_header: str, timeout_s: int = 20) -> Tuple[bool, st
     headers = dict(NFTOKEN_HEADERS)
     headers["Cookie"] = f"NetflixId={netflix_id}"
 
-    try:
-        r = requests.get(
-            NFTOKEN_API_URL,
-            params=NFTOKEN_QUERY_PARAMS,
-            headers=headers,
-            timeout=timeout_s,
-            verify=False,
-        )
-        r.raise_for_status()
-        data = r.json()
+    attempts = 0
+    total_proxies = len(PROXIES_LIST)
+    
+    while attempts <= total_proxies:
+        # Construir proxy URL
+        if PROXIES_LIST:
+            proxy_str = PROXIES_LIST[PROXY_INDEX]
+            proxies = {
+                'http': f'http://{proxy_str}',
+                'https': f'http://{proxy_str}'
+            }
+            # Rotar índice para la próxima vez
+            PROXY_INDEX = (PROXY_INDEX + 1) % total_proxies
+        else:
+            proxies = None
 
-        td = ((((data.get("value") or {}).get("account") or {}).get("token") or {}).get("default") or {})
-        nftoken = td.get("token")
+        try:
+            r = requests.get(
+                NFTOKEN_API_URL,
+                params=NFTOKEN_QUERY_PARAMS,
+                headers=headers,
+                timeout=timeout_s,
+                proxies=proxies,
+                verify=False,
+            )
+            r.raise_for_status()
+            data = r.json()
 
-        if not nftoken:
-            return False, "Invalid or expired cookie. Token generation failed.", None
+            td = ((((data.get("value") or {}).get("account") or {}).get("token") or {}).get("default") or {})
+            nftoken = td.get("token")
 
-        return True, "Token API returned a valid nftoken.", nftoken
-    except Exception as e:
-        logger.error(f"Error generating nftoken: {e}")
-        return False, "Invalid or expired cookie.", None
+            if not nftoken:
+                return False, "Invalid or expired cookie. Token generation failed.", None
+
+            return True, "Token API returned a valid nftoken.", nftoken
+            
+        except Exception as e:
+            logger.warning(f"Proxy {PROXIES_LIST[PROXY_INDEX] if PROXIES_LIST else 'Direct'} failed for NFToken: {str(e)[:40]}... Intentando siguiente...")
+            attempts += 1
+            if PROXIES_LIST:
+                PROXY_INDEX = (PROXY_INDEX + 1) % total_proxies
+
+    return False, "All proxies failed to connect for NFToken.", None
 
 
 def _scrub_text(text: str) -> str:
@@ -450,9 +485,6 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
     if not cookie_dict.get("NetflixId"):
         return {"ok": False, "reason": "No NetflixId found in cookies"}
 
-    session = requests.Session()
-    session.cookies.update(cookie_dict)
-
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -472,23 +504,48 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
 
     txt = ""
     resp = None
+    
+    # Lógica de rotación para verificar cookies
+    attempts = 0
+    total_proxies = len(PROXIES_LIST)
+    
+    while attempts <= total_proxies:
+        # Configurar proxy para este intento
+        if PROXIES_LIST:
+            proxy_str = PROXIES_LIST[PROXY_INDEX]
+            proxies = {
+                'http': f'http://{proxy_str}',
+                'https': f'http://{proxy_str}'
+            }
+            PROXY_INDEX = (PROXY_INDEX + 1) % total_proxies
+        else:
+            proxies = None
 
-    # Try multiple URLs to find the one that loads account data
-    for url in urls:
-        try:
-            r = session.get(url, headers=headers, timeout=timeout_s, allow_redirects=True, verify=False)
-            if r.status_code == 200 and r.text:
-                # Check if we actually got account data, not just a generic page
-                if "accountOwnerName" in r.text or "firstName" in r.text or "membershipStatus" in r.text:
-                    resp = r
-                    txt = r.text
-                    break
-        except Exception:
-            continue
+        # Creamos una nueva sesión para evitar problemas de estado
+        session = requests.Session()
+        session.cookies.update(cookie_dict)
+
+        # Intentar URLs en orden
+        for url in urls:
+            try:
+                r = session.get(url, headers=headers, timeout=timeout_s, allow_redirects=True, verify=False, proxies=proxies)
+                if r.status_code == 200 and r.text:
+                    # Check if we actually got account data, not just a generic page
+                    if "accountOwnerName" in r.text or "firstName" in r.text or "membershipStatus" in r.text:
+                        resp = r
+                        txt = r.text
+                        break
+            except Exception:
+                continue
+        
+        if resp and resp.status_code == 200:
+            break
+            
+        attempts += 1
 
     if not resp or resp.status_code != 200:
         # Fallback: maybe the redirect happened immediately
-        return {"ok": False, "reason": f"HTTP {resp.status_code if resp else 'error'} - No account data found"}
+        return {"ok": False, "reason": f"HTTP {resp.status_code if resp else 'error'} - No account data found after all proxy attempts"}
 
     if ("login" in (resp.url or "").lower()) or ("signin" in (resp.url or "").lower()):
         return {"ok": False, "reason": "Redirected to login"}
@@ -553,7 +610,7 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
 
     profiles: list = []
     try:
-        rp = session.get("https://www.netflix.com/ManageProfiles", timeout=15, verify=False)
+        rp = session.get("https://www.netflix.com/ManageProfiles", timeout=15, verify=False, proxies=proxies)
         if rp.status_code == 200:
             # Try to find profiles in the initial script data too
             profiles += re.findall(r'"profileName"\s*:\s*"([^"]+)"', rp.text or "")
@@ -821,7 +878,7 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 )
                 # Borramos el mensaje de "Verificando..." porque ya respondimos con la foto
                 await msg.delete()
-                
+
                 # --- MEJORA CONCRETA: GUARDAR EN BD AUTOMÁTICAMENTE ---
                 nfid = _extract_netflix_id_from_cookie_header(cookie_header)
                 secnid = ""
@@ -829,7 +886,7 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
                      token = token.strip()
                      if "=" in token and token.split("=")[0].strip().lower() == "securenetflixid":
                          secnid = token.split("=")[1].strip()
-                
+
                 if nfid:
                     save_cookie_to_db(nfid, secnid, cookie_header)
                     logger.info(f"✅ Cookie saved to DB for ID: {nfid}")
@@ -909,10 +966,10 @@ def run_bot_in_thread():
 @app_flask.route("/", methods=["GET"])
 def index():
     bot_status = "🟢 Running" if application else "🔴 Stopped"
-    
+
     # Obtener cuentas de la BD para mostrarlas en la web
     accounts = get_all_accounts_from_db()
-    
+
     # Construir HTML de la tabla de cuentas
     table_rows = ""
     if accounts:
@@ -950,7 +1007,7 @@ def index():
                     <p><b>BOT_link: <a href="https://t.me/Cook2linkbot">Redirect</a></b></p>
                     <p><b>Port:</b> {PORT}</p>
                 </div>
-                
+
                 <h3>📂 Mis Cuentas Guardadas (Base de Datos)</h3>
                 <table>
                     <thead>

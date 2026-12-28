@@ -174,9 +174,50 @@ START_TEXT = (
     "╔══════════════════════════════╗\n"
     "║   🎬  C H E C K E R  B O T  🎬 ║\n"
     "╚══════════════════════════════╝\n\n"
-    "Pega aquí tus cookies de Netflix.\n\n"
-    "Bot by @AXELMOLINA123345"
+    "Comandos disponibles:\n\n"
+    "• /nft — Generación de tokens para Netflix\n\n"
+    "• /nftv+codigo — 🍿 Para conectar Tú Tv\n\n"
+    "NOTA: USALO CON RESPONSABILIDAD, NO HACER MAL USO.\n\n"
+    "Bot by: @AXELMOLINA123345"
 )
+
+# ... (resto del código igual hasta llegar a la función start)
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # Filtro de privacidad estricto para el comando /start
+    if update.effective_chat and update.effective_chat.type == "private" and update.effective_user.id != CREATOR_ID:
+        return # Se hace completamente sordo si no eres el Creador
+
+    # Menú de botones solicitado:
+    # 1. Acceso gratuito
+    # 2. (Espacio vacío o botón intermedio si lo prefieres, aquí pondré 'Ver Información' como segundo)
+    # 3. Comprobar Cookies Personales
+    # 4. Soporte
+    
+    keyboard = [
+        [InlineKeyboardButton("🔒Acceso gratuito", callback_data='free_access')],
+        [InlineKeyboardButton("📋 Ver Info", callback_data='info')], # Segundo botón para rellenar
+        [InlineKeyboardButton("🔎Comprobar Cookies Personales", callback_data='check_personal')],
+        [InlineKeyboardButton("🛒Soporte", url='t.me/AXELMOLINA123345')]
+    ]
+    
+    internal_cookies_content = _load_internal_cookies()
+    if internal_cookies_content:
+        # Si quieres que el botón de cookies internas aparezca también, agrégalo aquí.
+        # Por ahora, mantengo la estructura solicitada arriba.
+        pass 
+
+    reply_markup = InlineKeyboardMarkup(keyboard)
+    try:
+        logger.info(f"📱 /start from {update.effective_user.id}")
+        await update.message.reply_text(START_TEXT, parse_mode="Markdown", reply_markup=reply_markup)
+    except Exception as e:
+        logger.error(f"Error in start: {e}")
+
+# Nota: Asegúrate de agregar handlers para los nuevos callback_data si vas a darles función después.
+# Por ejemplo:
+# application.add_handler(CallbackQueryHandler(button_handler)) 
+# Ya existe, así que solo necesitas actualizar button_handler más adelante cuando quieras programar las acciones.
 
 HELP_TEXT = (
     "How it works:\n"

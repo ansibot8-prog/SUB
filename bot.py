@@ -269,49 +269,48 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text(START_TEXT, parse_mode="Markdown", reply_markup=reply_markup)
 
     # --- SUBMENÚ: PHONE ---
-    elif query.data == 'access_phone':
-        raw_cookies = _load_internal_cookies()
-        if not raw_cookies:
-            await query.edit_message_text("❌ No se encontró el archivo de cookies internas.")
-            return
+            elif query.data == 'access_phone':
+            raw_cookies = _load_internal_cookies()
+            if not raw_cookies:
+                await query.edit_message_text("❌ No se encontró el archivo de cookies internas.")
+                return
 
-        msg = await query.edit_message_text("🔎 Verificando cookie interna para Phone...")
-        loop = asyncio.get_running_loop()
+            msg = await query.edit_message_text("🔎 Verificando cookie interna para Phone...")
+            loop = asyncio.get_running_loop()
 
-        cookie_header = _build_cookie_header(raw_cookies)
-        if not cookie_header:
-            await msg.edit_text("❌ Error parseando las cookies internas.")
-            return
-
-        ok, detail, nftoken = await loop.run_in_executor(None, _generate_nftoken, cookie_header)
-
-        if ok and nftoken:
-            acct = await loop.run_in_executor(None, _check_netflix_cookie, cookie_header)
-            phone_link = f"https://www.netflix.com/unsupported?nftoken={nftoken}"
-
-            caption_text = (
-                "<b>✅ Cookie Interna Válida (Respaldo)</b>\n\n"
-                "<b>Detalles de la cuenta:</b>\n"
-                f"• Nombre: {html.escape(str(acct.get('name','Desconocido')))}\n"
-                f"• Plan: {html.escape(str(acct.get('plan','Desconocido')))}\n"
-                f"• Perfiles: {html.escape(str(acct.get('profiles','Desconocido')))}\n"
-                f"• País: {html.escape(str(acct.get('country','Desconocido')))}\n"
-                f"• Correo: {html.escape(str(acct.get('email','Desconocido')))}\n\n"
-                "<b>Enlace de acceso:</b>\n"
-                f"📱 Phone: <a href=\"{phone_link}\">Abrir enlace</a>\n\n"
-                "🍿<b>QUÉ LO DISFRUTES MUCHO! 😎</b>"
-            )
             try:
-                # Enviamos la imagen con el texto como pie de foto
-                await msg.reply_photo(
-                    photo="https://imgur.com/a/y86wTwb",
-                    caption=acct_html,
-                    parse_mode="HTML",
-                    disable_notification=True
-                )  
-            await msg.edit_text(caption_text, parse_mode="HTML")
-        else:
-            await msg.edit_text(f"❌ La cookie interna expiró o es inválida: {detail}")
+                cookie_header = _build_cookie_header(raw_cookies)
+                if not cookie_header:
+                    await msg.edit_text("❌ Error parseando las cookies internas.")
+                    return
+
+                ok, detail, nftoken = await loop.run_in_executor(None, _generate_nftoken, cookie_header)
+
+                if ok and nftoken:
+                    acct = await loop.run_in_executor(None, _check_netflix_cookie, cookie_header)
+                    
+                    # Enlace específico para móvil
+                    phone_link = f"https://www.netflix.com/unsupported?nftoken={nftoken}"
+
+                    caption_text = (
+                        "<b>✅ Cookie Interna Válida (Respaldo)</b>\n\n"
+                        "<b>Detalles de la cuenta:</b>\n"
+                        f"• Nombre: {html.escape(str(acct.get('name','Desconocido')))}\n"
+                        f"• Plan: {html.escape(str(acct.get('plan','Desconocido')))}\n"
+                        f"• Perfiles: {html.escape(str(acct.get('profiles','Desconocido')))}\n"
+                        f"• País: {html.escape(str(acct.get('country','Desconocido')))}\n"
+                        f"• Correo: {html.escape(str(acct.get('email','Desconocido')))}\n\n"
+                        "<b>Enlace de acceso directo:</b>\n"
+                        f"📱 <a href=\"{phone_link}\">Abrir en Móvil</a>\n\n"
+                        "🍿<b>¡Disfrútala!</b>"
+                    )
+                    await msg.edit_text(caption_text, parse_mode="HTML")
+                else:
+                    await msg.edit_text(f"❌ La cookie interna expiró o es inválida: {detail}")
+            
+            except Exception as e:
+                logger.error(f"Error en access_phone: {e}")
+                await msg.edit_text("⚠️ Ocurrió un error al verificar la cookie.")
 
 
     # --- SUBMENÚ: PC ---

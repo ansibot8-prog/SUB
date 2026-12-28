@@ -301,8 +301,6 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"📱 Phone: <a href=\"{phone_link}\">Abrir enlace</a>\n\n"
                 "🍿<b>QUÉ LO DISFRUTES MUCHO! 😎</b>"
             )
-
-            
             try:
                 # Enviamos la imagen con el texto como pie de foto
                 await msg.reply_photo(
@@ -311,25 +309,6 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     parse_mode="HTML",
                     disable_notification=True
                 )
-                await msg.delete() # Borramos el mensaje de "Comprobando..."
-
-                nfid = _extract_netflix_id_from_cookie_header(cookie_header)
-                secnid = ""
-                for token in cookie_header.split(";"):
-                     token = token.strip()
-                     if "=" in token and token.split("=")[0].strip().lower() == "securenetflixid":
-                         secnid = token.split("=")[1].strip()
-
-                if nfid:
-                    save_cookie_to_db(nfid, secnid, cookie_header)
-                    logger.info(f"✅ Cookie saved to DB for ID: {nfid}")
-
-                increment_credit_usage(user_id)
-
-            except Exception as e:
-                logger.error(f"Error enviando foto: {e}")
-                await msg.edit_text(acct_html, parse_mode="HTML")
-            
             await msg.edit_text(caption_text, parse_mode="HTML")
         else:
             await msg.edit_text(f"❌ La cookie interna expiró o es inválida: {detail}")

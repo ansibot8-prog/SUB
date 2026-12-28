@@ -436,6 +436,29 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(HELP_TEXT, reply_markup=reply_markup)
     except Exception as e:
         logger.error(f"Error in help: {e}")
+# ... (dentro de tu función principal de manejo de mensajes)
+
+    # --- NUEVO BLOQUE: DETECCIÓN DE CÓDIGO TV ---
+    text = update.message.text.strip() if update.message else ""
+    
+    # Si el mensaje empieza con /tv o son solo números de longitud 8
+    is_tv_code = False
+    clean_code = None
+    
+    if text.startswith("/tv"):
+        clean_code = text.replace("/tv", "").strip()
+        is_tv_code = True
+    elif len(text) == 8 and text.isdigit():
+        clean_code = text
+        is_tv_code = True
+        
+    if is_tv_code and clean_code:
+        # Aquí llamamos a la función que acabamos de crear
+        success, msg = _validate_tv_pairing(_build_cookie_header(_load_internal_cookies()), clean_code)
+        await update.message.reply_text(msg)
+        return # Importante: salimos aquí para que no procese esto como una cookie normal
+
+    # ... (aquí continúa el resto de tu código para cookies normales)
 
 async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:

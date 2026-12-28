@@ -211,18 +211,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     reply_markup = InlineKeyboardMarkup(keyboard)
 
-        try:
+    try:
         logger.info(f"📱 /start from {update.effective_user.id}")
-        
-        # --- AGREGA ESTO ---
-        await update.message.reply_photo(
-            photo="https://imgur.com/a/y86wTwb",
-            caption=START_TEXT,
-            parse_mode="Markdown",
-            reply_markup=reply_markup
-        )
-        # -------------------
-        
+        await update.message.reply_text(START_TEXT, parse_mode="Markdown", reply_markup=reply_markup)
     except Exception as e:
         logger.error(f"Error in start: {e}")
 

@@ -965,6 +965,7 @@ def _load_internal_cookies():
 # --- HANDLERS ---
 
 def main():
+    """Configuración estándar para python-telegram-bot v21+"""
     application = ApplicationBuilder().token(BOT_TOKEN).build()
 
     application.add_handler(CommandHandler("start", start))

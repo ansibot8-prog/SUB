@@ -31,7 +31,7 @@ def init_db():
     """Inicializa la base de datos si no existe."""
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
-    
+
     # Tabla original de cuentas
     c.execute('''CREATE TABLE IF NOT EXISTS accounts
                  (id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -40,13 +40,13 @@ def init_db():
                   cookie_header TEXT,
                   status TEXT DEFAULT 'Pending',
                   last_checked TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
-    
+
     # Tabla de uso diario de créditos
     c.execute('''CREATE TABLE IF NOT EXISTS daily_usage
                  (user_id INTEGER PRIMARY KEY,
                   date TEXT,
                   credits_used INTEGER DEFAULT 0)''')
-                 
+
     # Tabla de advertencias por spam
     c.execute('''CREATE TABLE IF NOT EXISTS spam_warnings
                  (user_id INTEGER PRIMARY KEY,
@@ -105,7 +105,7 @@ def increment_credit_usage(user_id):
     conn.close()
 
 # --- GESTIÓN DE SPAM Y BANEOS ---
-user_last_message_time = {} 
+user_last_message_time = {}
 USER_SPAM_LIMIT_SECONDS = 5 # Tiempo mínimo entre mensajes para contar como spam
 
 def check_spam(user_id):
@@ -120,10 +120,10 @@ def update_spam_status(user_id):
     c = conn.cursor()
     c.execute("SELECT warning_count, is_banned_until FROM spam_warnings WHERE user_id=?", (user_id,))
     row = c.fetchone()
-    
+
     warnings = row[0] if row else 0
     ban_until = row[1] if row else None
-    
+
     if ban_until:
         ban_timestamp = float(ban_until)
         if time.time() < ban_timestamp:
@@ -132,7 +132,7 @@ def update_spam_status(user_id):
         else:
             c.execute("UPDATE spam_warnings SET warning_count=0, is_banned_until=NULL WHERE user_id=?", (user_id,))
             conn.commit()
-            
+
     warnings += 1
     if warnings >= 3:
         ban_until = str(time.time() + 1800) # 30 minutos
@@ -143,10 +143,10 @@ def update_spam_status(user_id):
         c.execute("UPDATE OR IGNORE spam_warnings SET warning_count=? WHERE user_id=?", (warnings, user_id))
         if c.rowcount == 0:
              c.execute("INSERT INTO spam_warnings (user_id, warning_count) VALUES (?, ?)", (user_id, warnings))
-            
+
     conn.commit()
     conn.close()
-    
+
     if warnings >= 3:
         return "banned"
     elif warnings > 0:
@@ -170,7 +170,7 @@ application = None
 
 init_db()
 
- # --- CONFIGURACIÓN DE TEXTO Y MENÚS ---
+# --- CONFIGURACIÓN DE TEXTO Y MENÚS ---
 
 START_TEXT = (
     "╔══════════════════════════════╗\n"
@@ -183,22 +183,34 @@ START_TEXT = (
     "Bot by: @AXELMOLINA123345"
 )
 
-# ... (El resto del código hasta la función start permanece igual)
+HELP_TEXT = (
+    "How it works:\n"
+    "• Use /start then paste cookies.\n"
+    "• Bot validates cookies using Netflix api.\n"
+    "• If valid, bot converts it into a session login link (phone | pc | tv)\n"
+    "• Cookies are automatically saved to your personal list."
+)
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # Filtro de privacidad estricto para el comando /start
     if update.effective_chat and update.effective_chat.type == "private" and update.effective_user.id != CREATOR_ID:
         return 
 
-    # --- AQUÍ ESTÁ EL CAMBIO REAL ---
+    # Menú de botones solicitado:
+    # 1. Acceso gratuito
+    # 2. Ver Información
+    # 3. Comprobar Cookies Personales
+    # 4. Soporte
+    
     keyboard = [
         [InlineKeyboardButton("🔒Acceso gratuito", callback_data='free_access')],
+        [InlineKeyboardButton("📋 Ver Info", callback_data='info')],
         [InlineKeyboardButton("🔎Comprobar Cookies Personales", callback_data='check_personal')],
         [InlineKeyboardButton("🛒Soporte", url='t.me/AXELMOLINA123345')]
     ]
-    
+
     reply_markup = InlineKeyboardMarkup(keyboard)
-    
+
     try:
         logger.info(f"📱 /start from {update.effective_user.id}")
         await update.message.reply_text(START_TEXT, parse_mode="Markdown", reply_markup=reply_markup)
@@ -249,6 +261,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif query.data == 'back_to_main':
         main_keyboard = [
             [InlineKeyboardButton("🔒Acceso gratuito", callback_data='free_access')],
+            [InlineKeyboardButton("📋 Ver Info", callback_data='info')],
             [InlineKeyboardButton("🔎Comprobar Cookies Personales", callback_data='check_personal')],
             [InlineKeyboardButton("🛒Soporte", url='t.me/AXELMOLINA123345')]
         ]
@@ -359,15 +372,122 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
              await msg.edit_text(text_out, parse_mode="HTML")
          else:
              await msg.edit_text(f"❌ La cookie interna expiró o es inválida: {detail}")
-    
-    
-PHELP_TEXT = (
-    "How it works:\n"
-    "• Use /start then paste cookies.\n"
-    "• Bot validates cookies using Netflix api.\n"
-    "• If valid, bot converts it into a session login link (phone | pc | tv)\n"
-    "• Cookies are automatically saved to your personal list."
-)
+
+async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    keyboard = [
+        [InlineKeyboardButton("Cómo funciona", callback_data='help_info')]
+    ]
+    reply_markup = InlineKeyboardMarkup(keyboard)
+    try:
+        logger.info(f"❓ /help from {update.effective_user.id}")
+        await update.message.reply_text(HELP_TEXT, reply_markup=reply_markup)
+    except Exception as e:
+        logger.error(f"Error in help: {e}")
+
+async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    try:
+        if not update.message:
+            return
+
+        user_id = update.effective_user.id
+
+        # 1. Verificar Spam PRIMERO (Aplica a todos: Grupo y Privado)
+        record_message_time(user_id)
+        if check_spam(user_id):
+            status = update_spam_status(user_id)
+            if status == "banned":
+                await update.message.reply_text("🔇 Spam detectado. Silenciado por 30 minutos.")
+                return
+            elif status.startswith("⚠️"):
+                await update.message.reply_text(status)
+
+        # 2. Verificar Privacidad (Filtro Sordo)
+        # Si el chat es privado Y el usuario NO es el CREADOR configurado arriba -> Se hace el sordo.
+        if update.effective_chat and update.effective_chat.type == "private" and user_id != CREATOR_ID:
+            # 'return' sin enviar nada hace que el bot sea completamente sordo a ese usuario.
+            return
+
+        # 3. Verificar Créditos (Solo si pasó los filtros anteriores)
+        used = get_user_credits(user_id)
+        if used >= 10:
+            await update.message.reply_text("🛑 Tienes 0 créditos restantes hoy. Vuelve mañana.")
+            return
+
+        cookie_input = (update.message.text or "").strip()
+        logger.info(f"📨 Message from {user_id}: {len(cookie_input)} chars")
+
+        if not cookie_input:
+            await update.message.reply_text("Please paste your cookies.")
+            return
+
+        cookie_header = _build_cookie_header(cookie_input)
+        if not cookie_header:
+            await update.message.reply_text(
+                "❌ Could not parse cookies.\n\n"
+                "Paste in one of these formats:\n"
+                "• Full `Cookie:` header line\n"
+                "• Netscape format (.txt cookie file) - **both tab and space delimited**\n"
+                "• JSON array format\n"
+                "• Key=Value pairs (NetflixId=..., SecureNetflixId=..., ...)\n\n"
+                "Then send again."
+            )
+            return
+
+        preview = _safe_preview_cookie_keys(cookie_header)
+        msg = await update.message.reply_text(
+            f"🔎 Comprobando las cookies de Netflix...\n"
+            f"Tokens encontrados: {preview}",
+            parse_mode="Markdown"
+        )
+        
+        loop = asyncio.get_running_loop()
+        ok, detail, nftoken = await loop.run_in_executor(None, _generate_nftoken, cookie_header)
+
+        if not ok:
+            await msg.edit_text(f"❌ {detail}")
+            return
+
+        acct = await loop.run_in_executor(None, _check_netflix_cookie, cookie_header)
+        phone_link = f"https://www.netflix.com/unsupported?nftoken={nftoken}"
+        desktop_link = f"https://www.netflix.com/browse?nftoken={nftoken}"
+        tv_link = f"https://www.netflix.com/tv8?nftoken={nftoken}"
+
+        acct_html = (
+            "<b>✅ Cookie Válida!</b>\n\n"
+            "<b>Detalles de la cuenta:</b>\n"
+            f"• Nombre: {html.escape(str(acct.get('name','Desconocido')))}\n"
+            f"• Plan: {html.escape(str(acct.get('plan','Desconocido')))}\n"
+            f"• Perfiles: {html.escape(str(acct.get('profiles','Desconocido')))}\n"
+            f"• País: {html.escape(str(acct.get('country','Desconocido')))}\n"
+            f"• Correo: {html.escape(str(acct.get('email','Desconocido')))}\n\n"
+            "<b>Enlaces de acceso:</b>\n"
+            f"📱 Phone: <a href=\"{phone_link}\">Abrir enlace</a>\n"
+            f"🖥️ PC: <a href=\"{desktop_link}\">Abrir enlace</a>\n"
+            f"📺 TV: <a href=\"{tv_link}\">Abrir enlace</a>\n\n"
+            "🍿<b>QUÉ LO DISFRUTES MUCHO! 😎</b>"
+        )
+
+        await msg.edit_text(acct_html, parse_mode="HTML")
+        
+        # Guardar en BD
+        netflix_id = _extract_netflix_id_from_cookie_header(cookie_header)
+        secure_id = ""
+        for token in cookie_header.split(";"):
+            token = token.strip()
+            if not token or "=" not in token: continue
+            k, v = token.split("=", 1)
+            if k.strip().lower() == "securenetflixid":
+                secure_id = v.strip()
+        
+        save_cookie_to_db(netflix_id, secure_id, cookie_header)
+        increment_credit_usage(user_id)
+
+    except Exception as e:
+        logger.error(f"Error in handle_cookie_text: {e}")
+        if update.message:
+            await update.message.reply_text(f"❌ Error interno: {str(e)}")
+
+# --- FUNCIONES AUXILIARES ---
 
 NETFLIX_COOKIE_NAMES = {
     'netflixid', 'securenetflixid', 'netflixcookies', '__secure-netflixcookies',
@@ -459,7 +579,7 @@ def _extract_netscape_cookies(netscape_str: str) -> Dict[str, str]:
             parts = line.split('\t')
         else:
             parts = line.split()
-        
+
         if len(parts) >= 7:
             try:
                 if '\t' in line:
@@ -472,7 +592,7 @@ def _extract_netscape_cookies(netscape_str: str) -> Dict[str, str]:
                     match = re.match(r'^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.+)$', line)
                     if match: value = match.group(7).strip()
                     else: value = ' '.join(parts[6:])
-                
+
                 if name and value:
                     kv[name] = value
             except (ValueError, IndexError):
@@ -488,7 +608,7 @@ def _extract_cookie_kv_pairs(text: str) -> Dict[str, str]:
         parts = [p.strip() for p in cleaned.splitlines() if p.strip()]
     else:
         parts = [cleaned]
-    
+
     kv: Dict[str, str] = {}
     for part in parts:
         m = COOKIE_KV_RE.match(part)
@@ -508,7 +628,7 @@ def _build_cookie_header(cookie_input: str) -> Optional[str]:
         kv = _extract_json_cookies(cookie_input)
         if kv:
             return "; ".join([f"{k}={v}" for k, v in kv.items()])
-    
+
     if _is_netscape_cookie(cookie_input):
         logger.info("Detected Netscape cookie format")
         kv = _extract_netscape_cookies(cookie_input)
@@ -516,7 +636,7 @@ def _build_cookie_header(cookie_input: str) -> Optional[str]:
             result = "; ".join([f"{k}={v}" for k, v in kv.items()])
             logger.info(f"Successfully parsed {len(kv)} cookies from Netscape format")
             return result
-            
+
     if _looks_like_cookie_header(cookie_input):
         logger.info("Detected Cookie header or key=value format")
         cleaned = re.sub(r"(?i)^\s*cookie\s*:\s*", "", cookie_input).strip()
@@ -530,7 +650,7 @@ def _build_cookie_header(cookie_input: str) -> Optional[str]:
     kv = _extract_cookie_kv_pairs(cookie_input)
     if kv:
         return "; ".join([f"{k}={v}" for k, v in kv.items()])
-    
+
     logger.warning("Could not parse cookies in any format")
     return None
 
@@ -842,354 +962,17 @@ def _load_internal_cookies():
         pass
     return None
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    # Filtro de privacidad estricto para el comando /start
-    if update.effective_chat and update.effective_chat.type == "private" and update.effective_user.id != CREATOR_ID:
-        return # Se hace completamente sordo si no eres el Creador
-    
-    keyboard = [
-        [InlineKeyboardButton("Ver Información", callback_data='info')],
-        [InlineKeyboardButton("Soporte", url='t.me/AXELMOLINA123345')]
-    ]
-    internal_cookies_content = _load_internal_cookies()
-    if internal_cookies_content:
-        keyboard.append([InlineKeyboardButton("🍿 Cookies Internas", callback_data='internal_check')])
-    reply_markup = InlineKeyboardMarkup(keyboard)
-    try:
-        logger.info(f"📱 /start from {update.effective_user.id}")
-        await update.message.reply_text(START_TEXT, parse_mode="Markdown", reply_markup=reply_markup)
-    except Exception as e:
-        logger.error(f"Error in start: {e}")
+# --- HANDLERS ---
 
-async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
-    if query.data == 'info':
-        await query.edit_message_text("ℹ️ Este bot verifica cookies de Netflix y te da acceso directo.")
-    elif query.data == 'support':
-        await query.edit_message_text("🤝 Soporte: @AXELMOLINA123345")
-    elif query.data == 'internal_check':
-        raw_cookies = _load_internal_cookies()
-        if not raw_cookies:
-            await query.edit_message_text("❌ No se encontró el archivo de cookies internas.")
-            return
-        msg = await query.edit_message_text("🔎 Usando cookie interna de respaldo...")
-        loop = asyncio.get_running_loop()
-        cookie_header = _build_cookie_header(raw_cookies)
-        if not cookie_header:
-            await msg.edit_text("❌ Error parseando las cookies internas.")
-            return
-        ok, detail, nftoken = await loop.run_in_executor(None, _generate_nftoken, cookie_header)
-        if ok and nftoken:
-            acct = await loop.run_in_executor(None, _check_netflix_cookie, cookie_header)
-            phone_link = f"https://www.netflix.com/unsupported?nftoken={nftoken}"
-            desktop_link = f"https://www.netflix.com/browse?nftoken={nftoken}"
-            tv_link = f"https://www.netflix.com/tv8?nftoken={nftoken}"
-            acct_html = (
-                "<b>✅ Cookie Interna Válida (Respaldo)</b>\n\n"
-                "<b>Detalles de la cuenta:</b>\n"
-                f"• Nombre: {html.escape(str(acct.get('name','Desconocido')))}\n"
-                f"• Plan: {html.escape(str(acct.get('plan','Desconocido')))}\n"
-                f"• Perfiles: {html.escape(str(acct.get('profiles','Desconocido')))}\n"
-                f"• País: {html.escape(str(acct.get('country','Desconocido')))}\n"
-                f"• Correo: {html.escape(str(acct.get('email','Desconocido')))}\n\n"
-                "<b>Enlaces de acceso:</b>\n"
-                f"📱 Phone: <a href=\"{phone_link}\">Abrir enlace</a>\n"
-                f"🖥️ PC: <a href=\"{desktop_link}\">Abrir enlace</a>\n"
-                f"📺 TV: <a href=\"{tv_link}\">Abrir enlace</a>\n\n"
-                "🍿<b>QUÉ LO DISFRUTES MUCHO! 😎</b>"
-            )
-            caption_text = acct_html
-            try:
-                await msg.reply_photo(
-                    photo="https://imgur.com/a/y86wTwb",
-                    caption=caption_text,
-                    parse_mode="HTML"
-                )
-                await msg.delete()
-            except Exception as e:
-                logger.error(f"Error enviando foto internal: {e}")
-                await msg.edit_text(caption_text, parse_mode="HTML")
-        else:
-            await msg.edit_text(f"❌ La cookie interna expiró o es inválida: {detail}")
+def main():
+    application = ApplicationBuilder().token(BOT_TOKEN).build()
 
-async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    keyboard = [
-        [InlineKeyboardButton("Cómo funciona", callback_data='help_info')]
-    ]
-    reply_markup = InlineKeyboardMarkup(keyboard)
-    try:
-        logger.info(f"❓ /help from {update.effective_user.id}")
-        await update.message.reply_text(HELP_TEXT, reply_markup=reply_markup)
-    except Exception as e:
-        logger.error(f"Error in help: {e}")
+    application.add_handler(CommandHandler("start", start))
+    application.add_handler(CallbackQueryHandler(button_handler))
+    application.add_handler(CommandHandler("help", help_command))
+    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_cookie_text))
 
-async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    try:
-        if not update.message:
-            return
-
-        user_id = update.effective_user.id
-        
-        # 1. Verificar Spam PRIMERO (Aplica a todos: Grupo y Privado)
-        record_message_time(user_id)
-        if check_spam(user_id):
-            status = update_spam_status(user_id)
-            if status == "banned":
-                await update.message.reply_text("🔇 Spam detectado. Silenciado por 30 minutos.")
-                return
-            elif status.startswith("⚠️"):
-                await update.message.reply_text(status)
-
-        # 2. Verificar Privacidad (Filtro Sordo)
-        # Si el chat es privado Y el usuario NO es el CREADOR configurado arriba -> Se hace el sordo.
-        if update.effective_chat and update.effective_chat.type == "private" and user_id != CREATOR_ID:
-            # 'return' sin enviar nada hace que el bot sea completamente sordo a ese usuario.
-            return 
-
-        # 3. Verificar Créditos (Solo si pasó los filtros anteriores)
-        used = get_user_credits(user_id)
-        if used >= 10:
-            await update.message.reply_text("🛑 Tienes 0 créditos restantes hoy. Vuelve mañana.")
-            return
-
-        cookie_input = (update.message.text or "").strip()
-        logger.info(f"📨 Message from {user_id}: {len(cookie_input)} chars")
-
-        if not cookie_input:
-            await update.message.reply_text("Please paste your cookies.")
-            return
-
-        cookie_header = _build_cookie_header(cookie_input)
-        if not cookie_header:
-            await update.message.reply_text(
-                "❌ Could not parse cookies.\n\n"
-                "Paste in one of these formats:\n"
-                "• Full `Cookie:` header line\n"
-                "• Netscape format (.txt cookie file) - **both tab and space delimited**\n"
-                "• JSON array format\n"
-                "• Key=Value pairs (NetflixId=..., SecureNetflixId=..., ...)\n\n"
-                "Then send again."
-            )
-            return
-
-        preview = _safe_preview_cookie_keys(cookie_header)
-        msg = await update.message.reply_text(
-            f"🔎 Comprobando las cookies de Netflix...\n"
-        )
-
-        loop = asyncio.get_running_loop()
-        ok, detail, nftoken = await loop.run_in_executor(None, _generate_nftoken, cookie_header)
-
-        if ok and nftoken:
-            acct = await loop.run_in_executor(None, _check_netflix_cookie, cookie_header)
-
-            phone_link = f"https://www.netflix.com/unsupported?nftoken={nftoken}"
-            desktop_link = f"https://www.netflix.com/browse?nftoken={nftoken}"
-            tv_link = f"https://www.netflix.com/tv8?nftoken={nftoken}"
-
-            status_line = "✅ Verificación exitosa: Token generado correctamente."
-
-            acct_html = (
-                "<b>Detalles de la cuenta:</b>\n"
-                f"• Nombre: {html.escape(str(acct.get('name','Desconocido')))}\n"
-                f"• Plan: {html.escape(str(acct.get('plan','Desconocido')))}\n"
-                f"• Perfiles: {html.escape(str(acct.get('profiles','Desconocido')))}\n"
-                f"• País: {html.escape(str(acct.get('country','Desconocido')))}\n"
-                f"• Correo: {html.escape(str(acct.get('email','Desconocido')))}"
-            )
-
-            caption_text = (
-                "✅ Se ha detectado una cookie válida.\n\n"
-                "Enlaces de inicio de sesión:\n"
-                f"📱 Phone: <a href=\"{phone_link}\">Abrir enlace</a>\n"
-                f"🖥️ PC: <a href=\"{desktop_link}\">Abrir enlace</a>\n"
-                f"📺 TV: <a href=\"{tv_link}\">Abrir enlace</a>\n\n"
-                f"{status_line}\n"
-                f"{acct_html}"
-            )
-
-            try:
-                IMAGE_URL = "https://imgur.com/a/y86wTwb"
-                await msg.reply_photo(
-                    photo=IMAGE_URL,
-                    caption=caption_text,
-                    parse_mode="HTML",
-                    disable_notification=True
-                )
-                await msg.delete()
-
-                nfid = _extract_netflix_id_from_cookie_header(cookie_header)
-                secnid = ""
-                for token in cookie_header.split(";"):
-                     token = token.strip()
-                     if "=" in token and token.split("=")[0].strip().lower() == "securenetflixid":
-                         secnid = token.split("=")[1].strip()
-
-                if nfid:
-                    save_cookie_to_db(nfid, secnid, cookie_header)
-                    logger.info(f"✅ Cookie saved to DB for ID: {nfid}")
-
-                # Incrementar crédito solo si fue exitoso
-                increment_credit_usage(user_id)
-
-            except Exception as e:
-                logger.error(f"Error enviando foto: {e}")
-                await msg.edit_text(caption_text, parse_mode="HTML")
-
-            logger.info(f"✅ Cookie validation successful for {user_id}")
-        else:
-            await msg.edit_text(f"❌ {detail}")
-            logger.warning(f"❌ Cookie validation failed for {user_id}: {detail}")
-    except Exception as e:
-        logger.error(f"Error in handle_cookie_text: {e}", exc_info=True)
-        try:
-            await update.message.reply_text(f"❌ Error processing request")
-        except:
-            pass
-            
-def run_bot_in_thread():
-    """Run bot in a separate thread with signal handling disabled"""
-    global application
-
-    logger.info("=" * 60)
-    logger.info("🤖 NETFLIX COOKIE CHECKER BOT")
-    logger.info("=" * 60)
-
-    if not BOT_TOKEN:
-        logger.error("❌ BOT_TOKEN not set!")
-        return
-
-    try:
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-
-        logger.info("✅ Event loop created")
-        logger.info("🏗️ Building application...")
-
-        application = ApplicationBuilder().token(BOT_TOKEN).build()
-
-        logger.info("✅ Application built successfully")
-        logger.info("📌 Adding handlers...")
-
-        application.add_handler(CommandHandler("start", start))
-        application.add_handler(CommandHandler("help", help_command))
-        application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_cookie_text))
-        application.add_handler(CallbackQueryHandler(button_handler))
-
-        logger.info("✅ Handlers registered")
-        logger.info("🚀 Starting polling...\n")
-
-        loop.run_until_complete(
-            application.run_polling(
-                allowed_updates=Update.ALL_TYPES,
-                stop_signals=()
-            )
-        )
-
-    except Exception as e:
-        logger.error(f"❌ Bot error: {e}", exc_info=True)
-        application = None
-    finally:
-        try:
-            loop.close()
-        except:
-            pass
-        logger.info("🛑 Bot stopped")
-
-
-@app_flask.route("/", methods=["GET"])
-def index():
-    bot_status = "🟢 Running" if application else "🔴 Stopped"
-    accounts = get_all_accounts_from_db()
-
-    table_rows = ""
-    if accounts:
-        for acc in accounts:
-            acc_id, acc_id_val, acc_status = acc
-            status_color = "#d4edda" if acc_status == 'Active' else "#f8d7da"
-            table_rows += f"<tr style='background-color:{status_color};'><td>{acc_id}</td><td>{acc_id_val[:10]}...</td><td>{acc_status}</td></tr>\n"
-    else:
-        table_rows = "<tr><td colspan='3'>No hay cuentas guardadas aún.</td></tr>"
-
-    return f"""
-    <html>
-        <head>
-            <title>Netflix Cookie Checker Bot</title>
-            <style>
-                body {{ font-family: Arial; margin: 40px; background-color: #f5f5f5; }}
-                .container {{ background: white; padding: 30px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); max-width: 800px; margin: auto; }}
-                .status {{ padding: 20px; border-radius: 5px; margin: 20px 0; }}
-                .running {{ background-color: #d4edda; color: #155724; }}
-                .stopped {{ background-color: #f8d7da; color: #721c24; }}
-                h1 {{ color: #333; text-align: center; }}
-                a {{ color: #007bff; text-decoration: none; }}
-                a:hover {{ text-decoration: underline; }}
-                table {{ width: 100%; border-collapse: collapse; margin-top: 20px; }}
-                th, td {{ padding: 10px; border: 1px solid #ddd; text-align: left; }}
-                th {{ background-color: #f2f2f2; }}
-            </style>
-        </head>
-        <body>
-            <div class="container">
-                <h1>✅ Netflix Cookie Checker Bot</h1>
-                <div class="status {'running' if application else 'stopped'}">
-                    <p><b>Bot Status:</b> {bot_status}</p>
-                    <p><b>BOT_TOKEN:</b> {'✅ Set' if BOT_TOKEN else '❌ Not Set'}</p>
-                    <p><b>BOT_link: <a href="https://t.me/Cook2linkbot">Redirect</a></b></p>
-                    <p><b>Port:</b> {PORT}</p>
-                </div>
-
-                <h3>📂 Mis Cuentas Guardadas (Base de Datos)</h3>
-                <table>
-                    <thead>
-                        <tr>
-                            <th>ID</th>
-                            <th>Netflix ID</th>
-                            <th>Estado</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {table_rows}
-                    </tbody>
-                </table>
-
-                <hr>
-                <p style="text-align:center"><a href="/health">Check Health</a></p>
-            </div>
-        </body>
-    </html>
-    """, 200
-
-
-@app_flask.route("/health", methods=["GET"])
-def health():
-    status = "healthy" if application else "unhealthy"
-    return {
-        "status": status,
-        "bot_running": application is not None,
-        "bot_token_set": bool(BOT_TOKEN),
-        "timestamp": time.time()
-    }, 200 if application else 503
-
+    application.run_polling()
 
 if __name__ == "__main__":
-    logger.info(f"\n📌 PORT: {PORT}")
-    logger.info(f"📌 BOT_TOKEN: {'✅ SET' if BOT_TOKEN else '❌ NOT SET'}\n")
-
-    if not BOT_TOKEN:
-        logger.error("❌ BOT_TOKEN environment variable is not set!")
-        sys.exit(1)
-
-    bot_thread = Thread(target=run_bot_in_thread, daemon=False)
-    bot_thread.start()
-
-    time.sleep(5)
-
-    logger.info(f"🚀 Starting Flask server on port {PORT}\n")
-
-    try:
-        app_flask.run(host="0.0.0.0", port=PORT, debug=False, use_reloader=False, threaded=True)
-    except KeyboardInterrupt:
-        logger.info("🛑 Keyboard interrupt")
-        sys.exit(0)
+    main()

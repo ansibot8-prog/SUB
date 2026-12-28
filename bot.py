@@ -360,7 +360,19 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"💻 PC: <a href=\"{desktop_link}\">Abrir enlace</a>\n\n"
                 "🍿<b>QUÉ LO DISFRUTES MUCHO! 😎</b>"
             )
-            await msg.edit_text(caption_text, parse_mode="HTML")
+
+            try:
+                await context.bot.send_photo(
+                    chat_id=msg.chat_id,
+                    photo="https://imgur.Fxqa/xnX2Fxq", # Asegúrate de usar el enlace directo a la imagen, no el álbum
+                    caption=caption_text,
+                    parse_mode="HTML",
+                )
+                await msg.delete()
+            except Exception as e:
+                logger.error(f"Error sending photo PC: {e}")
+                await msg.edit_text(caption_text, parse_mode="HTML")
+
         else:
             await msg.edit_text(f"❌ La cookie interna expiró o es inválida: {detail}")
 

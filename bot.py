@@ -11,6 +11,7 @@ import codecs
 import requests
 import html
 import random
+import sqlite3  # <--- NUEVO: Para base de datos local
 from flask import Flask
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
@@ -21,6 +22,46 @@ from telegram.ext import (
     ContextTypes,
     CallbackQueryHandler,
 )
+
+# --- CONFIGURACIÓN DE BASE DE DATOS ---
+DB_FILE = "cookies_bot.db"
+
+def init_db():
+    """Inicializa la base de datos si no existe."""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute('''CREATE TABLE IF NOT EXISTS accounts 
+                 (id INTEGER PRIMARY KEY AUTOINCREMENT, 
+                  netflix_id TEXT UNIQUE, 
+                  secure_netflix_id TEXT, 
+                  cookie_header TEXT, 
+                  status TEXT DEFAULT 'Pending', 
+                  last_checked TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
+    conn.commit()
+    conn.close()
+
+def save_cookie_to_db(netflix_id, secure_id, cookie_text):
+    """Guarda o actualiza una cookie en la BD"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    try:
+        c.execute("INSERT INTO accounts (netflix_id, secure_netflix_id, cookie_header, status) VALUES (?, ?, ?, 'Active')",
+                  (netflix_id, secure_id, cookie_text))
+    except sqlite3.IntegrityError:
+        # Si ya existe, actualizamos el header y marcamos como activo
+        c.execute("UPDATE accounts SET cookie_header=?, status='Active' WHERE netflix_id=?", 
+                  (cookie_text, netflix_id))
+    conn.commit()
+    conn.close()
+
+def get_all_accounts_from_db():
+    """Obtiene todas las cuentas guardadas para la web"""
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("SELECT id, netflix_id, status FROM accounts")
+    rows = c.fetchall()
+    conn.close()
+    return rows
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 PORT = int(os.environ.get("PORT", 10000))
@@ -34,6 +75,9 @@ logger = logging.getLogger(__name__)
 app_flask = Flask(__name__)
 application = None
 
+# Inicializamos la DB al cargar
+init_db()
+
 START_TEXT = (
     "╔══════════════════════════════╗\n"
     "║   🎬  C H E C K E R  B O T  🎬 ║\n"
@@ -46,7 +90,8 @@ HELP_TEXT = (
     "How it works:\n"
     "• Use /start then paste cookies.\n"
     "• Bot validates cookies using Netflix api.\n"
-    "• If valid, bot converts it into a session login link (phone | pc | tv)"
+    "• If valid, bot converts it into a session login link (phone | pc | tv)\n"
+    "• Cookies are automatically saved to your personal list."
 )
 
 # All recognized Netflix cookie names
@@ -178,7 +223,7 @@ def _extract_netscape_cookies(netscape_str: str) -> Dict[str, str]:
                     except ValueError:
                         continue
                     name = parts[5]
-                    
+
                     # Robust value extraction for space-delimited
                     match = re.match(r'^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.+)$', line)
                     if match:
@@ -196,7 +241,7 @@ def _extract_netscape_cookies(netscape_str: str) -> Dict[str, str]:
 
 def _extract_cookie_kv_pairs(text: str) -> Dict[str, str]:
     cleaned = re.sub(r"(?i)^\s*cookie\s*:\s*", "", text).strip()
-    
+
     # Handle semicolon separated
     if ";" in cleaned:
         parts = [p.strip() for p in cleaned.split(";") if p.strip()]
@@ -245,13 +290,13 @@ def _build_cookie_header(cookie_input: str) -> Optional[str]:
     if _looks_like_cookie_header(cookie_input):
         logger.info("Detected Cookie header or key=value format")
         cleaned = re.sub(r"(?i)^\s*cookie\s*:\s*", "", cookie_input).strip()
-        
+
         # If it's just key=value pairs without semicolons but with newlines
         if "=" in cleaned and ";" not in cleaned:
              kv = _extract_cookie_kv_pairs(cleaned)
              if kv:
                  return "; ".join([f"{k}={v}" for k, v in kv.items()])
-             
+
         # Fallback: return as is if it looks like a raw header
         return cleaned
 
@@ -427,7 +472,7 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
 
     txt = ""
     resp = None
-    
+
     # Try multiple URLs to find the one that loads account data
     for url in urls:
         try:
@@ -505,7 +550,7 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
     ms = status_match.group(1) if status_match else None
 
     is_prem = ms == "CURRENT_MEMBER" if ms else bool(plan and "free" not in str(plan).lower())
-    
+
     profiles: list = []
     try:
         rp = session.get("https://www.netflix.com/ManageProfiles", timeout=15, verify=False)
@@ -776,6 +821,19 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 )
                 # Borramos el mensaje de "Verificando..." porque ya respondimos con la foto
                 await msg.delete()
+                
+                # --- MEJORA CONCRETA: GUARDAR EN BD AUTOMÁTICAMENTE ---
+                nfid = _extract_netflix_id_from_cookie_header(cookie_header)
+                secnid = ""
+                for token in cookie_header.split(";"):
+                     token = token.strip()
+                     if "=" in token and token.split("=")[0].strip().lower() == "securenetflixid":
+                         secnid = token.split("=")[1].strip()
+                
+                if nfid:
+                    save_cookie_to_db(nfid, secnid, cookie_header)
+                    logger.info(f"✅ Cookie saved to DB for ID: {nfid}")
+
             except Exception as e:
                 logger.error(f"Error enviando foto: {e}")
                 # Si falla por alguna razón, enviamos solo el texto
@@ -851,19 +909,36 @@ def run_bot_in_thread():
 @app_flask.route("/", methods=["GET"])
 def index():
     bot_status = "🟢 Running" if application else "🔴 Stopped"
+    
+    # Obtener cuentas de la BD para mostrarlas en la web
+    accounts = get_all_accounts_from_db()
+    
+    # Construir HTML de la tabla de cuentas
+    table_rows = ""
+    if accounts:
+        for acc in accounts:
+            acc_id, acc_id_val, acc_status = acc
+            status_color = "#d4edda" if acc_status == 'Active' else "#f8d7da"
+            table_rows += f"<tr style='background-color:{status_color};'><td>{acc_id}</td><td>{acc_id_val[:10]}...</td><td>{acc_status}</td></tr>\n"
+    else:
+        table_rows = "<tr><td colspan='3'>No hay cuentas guardadas aún.</td></tr>"
+
     return f"""
     <html>
         <head>
             <title>Netflix Cookie Checker Bot</title>
             <style>
                 body {{ font-family: Arial; margin: 40px; background-color: #f5f5f5; }}
-                .container {{ background: white; padding: 30px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }}
+                .container {{ background: white; padding: 30px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); max-width: 800px; margin: auto; }}
                 .status {{ padding: 20px; border-radius: 5px; margin: 20px 0; }}
                 .running {{ background-color: #d4edda; color: #155724; }}
                 .stopped {{ background-color: #f8d7da; color: #721c24; }}
-                h1 {{ color: #333; }}
+                h1 {{ color: #333; text-align: center; }}
                 a {{ color: #007bff; text-decoration: none; }}
                 a:hover {{ text-decoration: underline; }}
+                table {{ width: 100%; border-collapse: collapse; margin-top: 20px; }}
+                th, td {{ padding: 10px; border: 1px solid #ddd; text-align: left; }}
+                th {{ background-color: #f2f2f2; }}
             </style>
         </head>
         <body>
@@ -875,8 +950,23 @@ def index():
                     <p><b>BOT_link: <a href="https://t.me/Cook2linkbot">Redirect</a></b></p>
                     <p><b>Port:</b> {PORT}</p>
                 </div>
+                
+                <h3>📂 Mis Cuentas Guardadas (Base de Datos)</h3>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Netflix ID</th>
+                            <th>Estado</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {table_rows}
+                    </tbody>
+                </table>
+
                 <hr>
-                <p><a href="/health">Check Health</a></p>
+                <p style="text-align:center"><a href="/health">Check Health</a></p>
             </div>
         </body>
     </html>

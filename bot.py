@@ -301,7 +301,30 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"📱 Phone: <a href=\"{phone_link}\">Abrir enlace</a>\n\n"
                 "🍿<b>QUÉ LO DISFRUTES MUCHO! 😎</b>"
             )
-            await msg.edit_text(caption_text, parse_mode="HTML")
+            
+            # AQUÍ ES DONDE AGREGAS LA IMAGEN
+            # Primero editamos el texto para indicar que se está procesando la imagen o lo eliminamos
+            # Y enviamos la foto con el caption
+            
+            # Nota: telegram.py permite enviar fotos con caption. 
+            # Si quieres reemplazar el mensaje de texto por una foto con texto:
+            
+            try:
+                await context.bot.send_photo(
+                    chat_id=msg.chat_id,
+                    photo="https://i.imgur.com/y86wTwb.png", # URL directa de la imagen (asegúrate que sea .png/jpg directo)
+                    caption=caption_text,
+                    parse_mode="HTML",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("⬅️ Volver", callback_data='back_to_main')]
+                    ])
+                )
+                # Opcional: Borrar el mensaje de "Verificando..."
+                await msg.delete()
+            except Exception as e:
+                logger.error(f"Error sending photo: {e}")
+                await msg.edit_text(caption_text, parse_mode="HTML")
+
         else:
             await msg.edit_text(f"❌ La cookie interna expiró o es inválida: {detail}")
 

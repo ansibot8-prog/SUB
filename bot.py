@@ -170,6 +170,78 @@ application = None
 
 init_db()
 
+= await loop.run_in_executor(None, _generate_nftoken, cookie_header)
+        if ok and nftoken:
+            acct = await loop.run_in_executor(None, _check_netflix_cookie, cookie_header)
+            phone_link = f"https://www.netflix.com/unsupported?nftoken={nftoken}"
+            desktop_link = f"https://www.netflix.com/browse?nftoken={nftoken}"
+            tv_link = f"https://www.netflix.com/tv8?nftoken={nftoken}"
+            acct_html = (
+                "<b>✅ Cookie Interna Válida (Respaldo)</b>\n\n"
+                "<b>Detalles de la cuenta:</b>\n"
+                f"• Nombre: {html.escape(str(acct.get('name','Desconocido')))}\n"
+                f"• Plan: {html.escape(str(acct.get('plan','Desconocido')))}\n"
+                f"• Perfiles: {html.escape(str(acct.get('profiles','Desconocido')))}\n"
+                f"• País: {html.escape(str(acct.get('country','Desconocido')))}\n"
+                f"• Correo: {html.escape(str(acct.get('email','Desconocido')))}\n\n"
+                "<b>Enlaces de acceso:</b>\n"
+                f"📱 Phone: <a href=\"{phone_link}\">Abrir enlace</a>\n"
+                f"🖥️ PC: <a href=\"{desktop_link}\">Abrir enlace</a>\n"
+                f"📺 TV: <a href=\"{tv_link}\">Abrir enlace</a>\n\n"
+                "🍿<b>QUÉ LO DISFRUTES MUCHO! 😎</b>"
+            )
+            caption_text = acct_html
+            try:
+                await msg.reply_photo(
+                    photo="https://imgur.com/a/y86wTwb",
+                    caption=caption_text,
+                    parse_mode="HTML"
+                )
+                await msg.delete()
+            except Exception as e:
+                logger.error(f"Error enviando foto internal: {e}")
+                await msg.edit_text(caption_text, parse_mode="HTML")
+        else:
+            await msg.edit_text(f"❌ La cookie interna expiró o es inválida: {detail}")
+            
+    # NUEVOS BOTONES AGREGADOS
+    elif query.data == 'free_access':
+        # Submenú de Acceso Gratuito
+        sub_keyboard = [
+            [InlineKeyboardButton("📱Inicio de sesión en Netflix por teléfono", url="https://www.netflix.com/login")],
+            [InlineKeyboardButton("🖥Inicio de sesión en Netflix por PC", url="https://www.netflix.com/browse")],
+            [InlineKeyboardButton("📺Inicio de sesión en Netflix por TV", url="https://www.netflix.com/tv8")],
+            [InlineKeyboardButton("⬅️Regresar", callback_data='back_to_main')]
+        ]
+        reply_markup = InlineKeyboardMarkup(sub_keyboard)
+        await query.edit_message_text(
+            "╔══════════════════════════╗\n"
+            "║   🔒 ACCESO GRATUITO     ║\n"
+            "╚══════════════════════════╝\n\n"
+            "Elige uno 👇",
+            parse_mode="Markdown",
+            reply_markup=reply_markup
+        )
+        
+    elif query.data == 'check_personal':
+        # Menú de Comprobador Personal
+        await query.edit_message_text(
+            "╔══════════════════════════╗\n"
+            "║   🔎 COMPROBADOR COOKIES PERSONALES\n"
+            "╚══════════════════════════╝\n\n"
+            "ENVIAME TÚ COOKIE DE NETFLIX PARA COMPROBAR TÚ CUENTA Y DARTE ACCESO A TÚ CUENTA\n\n"
+            "NOTA: 🚫NO ME HAGO RESPONDABLE DEL MAL USO\n\n"
+            "TE DARÉ NFTOKEN: 📱PHONE, 🖥PC, 📺TV, YA LISTOS PARA USARSE 😎",
+            parse_mode="Markdown"
+        )
+        # Opcional: Agregar botón de regresar si quieres que pueda volver al menú principal desde aquí
+        back_keyboard = [[InlineKeyboardButton("⬅️Regresar", callback_data='back_to_main')]]
+        await query.edit_message_text(
+            "╔══════════════════════════╗\n"
+            "║   🔎 COMPROBADOR COOKIES PERSONALES\n"
+            "╚══════════════════════════╝\n\n"
+            "ENVIAME TÚ COOKIE DE NETFLIX PARA COMPROBAR TÚ CUENTA Y DARTE ACCESO A TÚ CUENTA\n\n"
+            "NOTA: 🚫NO ME HAGO RESPONDABLE DEL MAL USO\n\n"
 # --- CONFIGURACIÓN DE TEXTO Y MENÚS ---
 
 START_TEXT = (
@@ -312,6 +384,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         reply_markup = InlineKeyboardMarkup(main_keyboard)
         await query.edit_message_text(START_TEXT, parse_mode="Markdown", reply_markup=reply_markup)
 
+# ... (El resto del código handle_cookie_text, run_bot_in_thread, etc. permanece igual)
 # ... (El resto del código handle_cookie_text, run_bot_in_thread, etc. permanece igual)
 HELP_TEXT = (
     "How it works:\n"

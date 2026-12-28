@@ -744,7 +744,7 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
         user_id = update.effective_user.id
         
-        # 1. Verificar Spam
+        # 1. Verificar Spam PRIMERO (Aplica a todos: Grupo y Privado)
         record_message_time(user_id)
         if check_spam(user_id):
             status = update_spam_status(user_id)
@@ -753,13 +753,14 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 return
             elif status.startswith("⚠️"):
                 await update.message.reply_text(status)
-        
-        # 2. Verificar Privacidad (Solo Creator puede escribir privado)
-        if update.effective_chat and update.effective_chat.type == "private" and user_id != CREATOR_ID:
-            await update.message.reply_text("🔒 Solo el Creador tiene acceso a privacidad.")
-            return
 
-        # 3. Verificar Créditos
+        # 2. Verificar Privacidad (Filtro Sordo)
+        # Si el chat es privado Y el usuario NO es el CREADOR configurado arriba -> Se hace el sordo.
+        if update.effective_chat and update.effective_chat.type == "private" and user_id != CREATOR_ID:
+            # 'return' sin enviar nada hace que el bot sea completamente sordo a ese usuario.
+            return 
+
+        # 3. Verificar Créditos (Solo si pasó los filtros anteriores)
         used = get_user_credits(user_id)
         if used >= 10:
             await update.message.reply_text("🛑 Tienes 0 créditos restantes hoy. Vuelve mañana.")
@@ -841,7 +842,7 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 if nfid:
                     save_cookie_to_db(nfid, secnid, cookie_header)
                     logger.info(f"✅ Cookie saved to DB for ID: {nfid}")
-                
+
                 # Incrementar crédito solo si fue exitoso
                 increment_credit_usage(user_id)
 
@@ -859,8 +860,7 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             await update.message.reply_text(f"❌ Error processing request")
         except:
             pass
-
-
+            
 def run_bot_in_thread():
     """Run bot in a separate thread with signal handling disabled"""
     global application

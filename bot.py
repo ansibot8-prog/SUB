@@ -204,8 +204,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     keyboard = [
         [InlineKeyboardButton("🔒Acceso gratuito", callback_data='free_access')],
-        [InlineKeyboardButton("📋 Ver Info", callback_data='info')],
         [InlineKeyboardButton("🔎Comprobar Cookies Personales", callback_data='check_personal')],
+        [InlineKeyboardButton("📋 Ver Info", callback_data='info')],
         [InlineKeyboardButton("🛒Soporte", url='t.me/AXELMOLINA123345')]
     ]
 
@@ -228,9 +228,9 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # --- BOTÓN PRINCIPAL: ACCESO GRATUITO ---
     elif query.data == 'free_access':
         sub_keyboard = [
-            [InlineKeyboardButton("📱Phone", callback_data='access_phone')],
-            [InlineKeyboardButton("💻PC", callback_data='access_pc')],
-            [InlineKeyboardButton("📺TV", callback_data='access_tv')], 
+            [InlineKeyboardButton("📱Inicio de sesión en Netflix por teléfono", callback_data='access_phone')],
+            [InlineKeyboardButton("🖥Inicio de sesión en Netflix por PC", callback_data='access_pc')],
+            [InlineKeyboardButton("📺Inicio de sesión en Netflix por TV", callback_data='access_tv')], 
             [InlineKeyboardButton("⬅️ Volver", callback_data='back_to_main')]
         ]
         reply_markup = InlineKeyboardMarkup(sub_keyboard)
@@ -261,8 +261,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif query.data == 'back_to_main':
         main_keyboard = [
             [InlineKeyboardButton("🔒Acceso gratuito", callback_data='free_access')],
-            [InlineKeyboardButton("📋 Ver Info", callback_data='info')],
             [InlineKeyboardButton("🔎Comprobar Cookies Personales", callback_data='check_personal')],
+            [InlineKeyboardButton("📋 Ver Info", callback_data='info')],
             [InlineKeyboardButton("🛒Soporte", url='t.me/AXELMOLINA123345')]
         ]
         reply_markup = InlineKeyboardMarkup(main_keyboard)

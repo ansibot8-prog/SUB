@@ -308,8 +308,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     caption=acct_html,
                     parse_mode="HTML",
                     disable_notification=True
-                )
-                
+                )  
             await msg.edit_text(caption_text, parse_mode="HTML")
         else:
             await msg.edit_text(f"❌ La cookie interna expiró o es inválida: {detail}")

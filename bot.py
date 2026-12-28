@@ -500,8 +500,7 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             f"📺 TV: <a href=\"{tv_link}\">Abrir enlace</a>\n\n"
             "🍿<b>QUÉ LO DISFRUTES MUCHO! 😎</b>"
         )
-
-                try:
+        try:
             # Enviamos la foto con el texto como caption
             await context.bot.send_photo(
                 chat_id=update.message.chat_id,

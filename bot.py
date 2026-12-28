@@ -364,7 +364,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             try:
                 await context.bot.send_photo(
                     chat_id=msg.chat_id,
-                    photo="https://imgur.Fxqa/xnX2Fxq", # Asegúrate de usar el enlace directo a la imagen, no el álbum
+                    photo="https://imgur.com/a/xnX2Fxq", # Asegúrate de usar el enlace directo a la imagen, no el álbum
                     caption=caption_text,
                     parse_mode="HTML",
                 )

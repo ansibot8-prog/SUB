@@ -312,12 +312,10 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             try:
                 await context.bot.send_photo(
                     chat_id=msg.chat_id,
-                    photo="https://i.imgur.com/y86wTwb.png", # URL directa de la imagen (asegúrate que sea .png/jpg directo)
+                    photo="https://imgur.com/a/xnX2Fxq", # URL directa de la imagen (asegúrate que sea .png/jpg directo)
                     caption=caption_text,
                     parse_mode="HTML",
-                    reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("⬅️ Volver", callback_data='back_to_main')]
-                    ])
+                    )
                 )
                 # Opcional: Borrar el mensaje de "Verificando..."
                 await msg.delete()

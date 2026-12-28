@@ -13,7 +13,7 @@ import httpx
 # ==========================================
 
 # ID DEL CREADOR (Reemplaza con tu ID real)
-CREATOR_ID = 123456789 
+CREATOR_ID = 8917082484 
 
 # Configuración de Spam
 SPAM_THRESHOLD = 3

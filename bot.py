@@ -31,7 +31,7 @@ def init_db():
     """Inicializa la base de datos si no existe."""
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
-    
+
     # Tabla original de cuentas
     c.execute('''CREATE TABLE IF NOT EXISTS accounts
                  (id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -40,13 +40,13 @@ def init_db():
                   cookie_header TEXT,
                   status TEXT DEFAULT 'Pending',
                   last_checked TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
-    
+
     # Tabla de uso diario de créditos
     c.execute('''CREATE TABLE IF NOT EXISTS daily_usage
                  (user_id INTEGER PRIMARY KEY,
                   date TEXT,
                   credits_used INTEGER DEFAULT 0)''')
-                 
+
     # Tabla de advertencias por spam
     c.execute('''CREATE TABLE IF NOT EXISTS spam_warnings
                  (user_id INTEGER PRIMARY KEY,
@@ -104,57 +104,83 @@ def increment_credit_usage(user_id):
     conn.commit()
     conn.close()
 
-# --- GESTIÓN DE SPAM Y BANEOS ---
-user_last_message_time = {} 
-USER_SPAM_LIMIT_SECONDS = 5 # Tiempo mínimo entre mensajes para contar como spam
+# --- GESTIÓN DE SPAM Y BANEOS (MEJORADA) ---
+# Usamos un sistema de bloqueo físico para evitar errores de memoria
+SPAM_THRESHOLD = 3         # Cuántos mensajes rápidos antes de silenciar
+SPAM_WINDOW = 5            # Segundos para considerarlos spam
+SPAM_DURATION = 1800       # Minutos de silencio (30 min)
 
-def check_spam(user_id):
+def check_and_lock_spam(user_id, chat_id):
+    """
+    Verifica si el usuario debe ser silenciado usando archivos físicos.
+    Devuelve: 
+    - 'banned': Si está bloqueado.
+    - 'warning': Si está recibiendo una advertencia.
+    - 'ok': Si puede seguir.
+    """
+    lock_file = f"spam_lock_{chat_id}.txt"
+    
+    # 1. Si ya está bloqueado físicamente
+    if os.path.exists(lock_file):
+        try:
+            with open(lock_file, 'r') as f:
+                unlock_time = float(f.read().strip())
+            
+            if time.time() < unlock_time:
+                # Sigue bloqueado
+                return 'banned'
+            else:
+                # Expiró el bloqueo, lo limpiamos
+                os.remove(lock_file)
+        except:
+            pass
+
+    # 2. Lógica de contador de mensajes en memoria
     current_time = time.time()
-    last_time = user_last_message_time.get(user_id, 0)
-    if current_time - last_time < USER_SPAM_LIMIT_SECONDS:
-        return True
-    return False
-
-def update_spam_status(user_id):
-    conn = sqlite3.connect(DB_FILE)
-    c = conn.cursor()
-    c.execute("SELECT warning_count, is_banned_until FROM spam_warnings WHERE user_id=?", (user_id,))
-    row = c.fetchone()
+    if not hasattr(check_and_lock_spam, 'message_log'):
+        check_and_lock_spam.message_log = {}
     
-    warnings = row[0] if row else 0
-    ban_until = row[1] if row else None
+    if user_id not in check_and_lock_spam.message_log:
+        check_and_lock_spam.message_log[user_id] = []
     
-    if ban_until:
-        ban_timestamp = float(ban_until)
-        if time.time() < ban_timestamp:
-            conn.close()
-            return "banned"
-        else:
-            c.execute("UPDATE spam_warnings SET warning_count=0, is_banned_until=NULL WHERE user_id=?", (user_id,))
-            conn.commit()
-            
-    warnings += 1
-    if warnings >= 3:
-        ban_until = str(time.time() + 1800) # 30 minutos
-        c.execute("UPDATE OR IGNORE spam_warnings SET warning_count=?, is_banned_until=? WHERE user_id=?", (warnings, ban_until, user_id))
+    # Agregar tiempo actual
+    check_and_lock_spam.message_log[user_id].append(current_time)
+    
+    # Limpiar logs viejos
+    check_and_lock_spam.message_log[user_id] = [t for t in check_and_lock_spam.message_log[user_id] if current_time - t < SPAM_WINDOW]
+    
+    count = len(check_and_lock_spam.message_log[user_id])
+    
+    if count > SPAM_THRESHOLD:
+        # Crear archivo de bloqueo físico
+        with open(lock_file, 'w') as f:
+            f.write(str(current_time + SPAM_DURATION))
+        
+        # Actualizar DB también por seguridad
+        conn = sqlite3.connect(DB_FILE)
+        c = conn.cursor()
+        ban_until = str(current_time + SPAM_DURATION)
+        c.execute("UPDATE OR IGNORE spam_warnings SET warning_count=3, is_banned_until=? WHERE user_id=?", (ban_until, user_id))
         if c.rowcount == 0:
-             c.execute("INSERT INTO spam_warnings (user_id, warning_count, is_banned_until) VALUES (?, ?, ?)", (user_id, warnings, ban_until))
-    else:
-        c.execute("UPDATE OR IGNORE spam_warnings SET warning_count=? WHERE user_id=?", (warnings, user_id))
-        if c.rowcount == 0:
-             c.execute("INSERT INTO spam_warnings (user_id, warning_count) VALUES (?, ?)", (user_id, warnings))
-            
-    conn.commit()
-    conn.close()
+             c.execute("INSERT INTO spam_warnings (user_id, warning_count, is_banned_until) VALUES (?, 3, ?)", (user_id, ban_until))
+        conn.commit()
+        conn.close()
+        
+        return 'banned'
     
-    if warnings >= 3:
-        return "banned"
-    elif warnings > 0:
-        return f"⚠️ Advertencia {warnings}/3. Si sigues así, te bloquearé 30 min."
-    return "ok"
+    elif count == SPAM_THRESHOLD:
+        # Es el momento exacto del límite, avisamos
+        conn = sqlite3.connect(DB_FILE)
+        c = conn.cursor()
+        c.execute("UPDATE OR IGNORE spam_warnings SET warning_count=? WHERE user_id=?", (count, user_id))
+        if c.rowcount == 0:
+             c.execute("INSERT INTO spam_warnings (user_id, warning_count) VALUES (?, ?)", (user_id, count))
+        conn.commit()
+        conn.close()
+        return 'warning'
+        
+    return 'ok'
 
-def record_message_time(user_id):
-    user_last_message_time[user_id] = time.time()
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 PORT = int(os.environ.get("PORT", 10000))
@@ -276,7 +302,7 @@ def _extract_netscape_cookies(netscape_str: str) -> Dict[str, str]:
             parts = line.split('\t')
         else:
             parts = line.split()
-        
+
         if len(parts) >= 7:
             try:
                 if '\t' in line:
@@ -289,7 +315,7 @@ def _extract_netscape_cookies(netscape_str: str) -> Dict[str, str]:
                     match = re.match(r'^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.+)$', line)
                     if match: value = match.group(7).strip()
                     else: value = ' '.join(parts[6:])
-                
+
                 if name and value:
                     kv[name] = value
             except (ValueError, IndexError):
@@ -305,7 +331,7 @@ def _extract_cookie_kv_pairs(text: str) -> Dict[str, str]:
         parts = [p.strip() for p in cleaned.splitlines() if p.strip()]
     else:
         parts = [cleaned]
-    
+
     kv: Dict[str, str] = {}
     for part in parts:
         m = COOKIE_KV_RE.match(part)
@@ -325,7 +351,7 @@ def _build_cookie_header(cookie_input: str) -> Optional[str]:
         kv = _extract_json_cookies(cookie_input)
         if kv:
             return "; ".join([f"{k}={v}" for k, v in kv.items()])
-    
+
     if _is_netscape_cookie(cookie_input):
         logger.info("Detected Netscape cookie format")
         kv = _extract_netscape_cookies(cookie_input)
@@ -333,7 +359,7 @@ def _build_cookie_header(cookie_input: str) -> Optional[str]:
             result = "; ".join([f"{k}={v}" for k, v in kv.items()])
             logger.info(f"Successfully parsed {len(kv)} cookies from Netscape format")
             return result
-            
+
     if _looks_like_cookie_header(cookie_input):
         logger.info("Detected Cookie header or key=value format")
         cleaned = re.sub(r"(?i)^\s*cookie\s*:\s*", "", cookie_input).strip()
@@ -347,7 +373,7 @@ def _build_cookie_header(cookie_input: str) -> Optional[str]:
     kv = _extract_cookie_kv_pairs(cookie_input)
     if kv:
         return "; ".join([f"{k}={v}" for k, v in kv.items()])
-    
+
     logger.warning("Could not parse cookies in any format")
     return None
 
@@ -743,19 +769,25 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             return
 
         user_id = update.effective_user.id
+        chat_id = update.effective_chat.id if update.effective_chat else user_id
+
+        # 1. Verificar Spam (AHORA USANDO ARCHIVOS FÍSICOS)
+        spam_status = check_and_lock_spam(user_id, chat_id)
         
-        # 1. Verificar Spam
-        record_message_time(user_id)
-        if check_spam(user_id):
-            status = update_spam_status(user_id)
-            if status == "banned":
-                await update.message.reply_text("🔇 Spam detectado. Silenciado por 30 minutos.")
-                return
-            elif status.startswith("⚠️"):
-                await update.message.reply_text(status)
+        if spam_status == 'banned':
+            # Si está baneado, respondemos y SALIMOS. No hay vuelta atrás.
+            await update.message.reply_text("🔇 Spam detectado. Silenciado por 30 minutos.")
+            return
         
+        if spam_status == 'warning':
+            await update.message.reply_text("⚠️ Advertencia 1/3. Si sigues así, te bloquearé 30 min.")
+
         # 2. Verificar Privacidad (Solo Creator puede escribir privado)
+        # Esta lógica sigue siendo válida para grupos vs privado
         if update.effective_chat and update.effective_chat.type == "private" and user_id != CREATOR_ID:
+            # Si quieres que el creador TAMBIÉN pueda usarlo en privado sin restricciones,
+            # asegúrate de que CREATOR_ID sea correcto.
+            # Si quieres que incluso el creador respete el spam, quita este 'if'.
             await update.message.reply_text("🔒 Solo el Creador tiene acceso a privacidad.")
             return
 
@@ -841,7 +873,7 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 if nfid:
                     save_cookie_to_db(nfid, secnid, cookie_header)
                     logger.info(f"✅ Cookie saved to DB for ID: {nfid}")
-                
+
                 # Incrementar crédito solo si fue exitoso
                 increment_credit_usage(user_id)
 

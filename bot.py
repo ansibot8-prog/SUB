@@ -190,28 +190,13 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat and update.effective_chat.type == "private" and update.effective_user.id != CREATOR_ID:
         return 
 
-    # Menú exacto solicitado: 
-    # 1. Acceso gratuito
-    # 2. (Opcional: Si quieres un segundo botón central, lo dejo como 'Comandos' o similar, 
-    #    pero tú pediste específicamente 1, 3 y 4. Voy a poner un botón neutro en el 2 para equilibrar)
-    # 3. Comprobar Cookies Personales
-    # 4. Soporte
-    
-    # Opción A: Solo los 3 botones que pediste (si prefieres menos botones)
+    # --- AQUÍ ESTÁ EL CAMBIO REAL ---
     keyboard = [
         [InlineKeyboardButton("🔒Acceso gratuito", callback_data='free_access')],
         [InlineKeyboardButton("🔎Comprobar Cookies Personales", callback_data='check_personal')],
         [InlineKeyboardButton("🛒Soporte", url='t.me/AXELMOLINA123345')]
     ]
-
-    # Opción B: Si prefieres 4 botones distribuidos (como suele verse en bots profesionales):
-    # keyboard = [
-    #     [InlineKeyboardButton("🔒Acceso gratuito", callback_data='free_access')],
-    #     [InlineKeyboardButton("ℹ️ Info", callback_data='info')],
-    #     [InlineKeyboardButton("🔎Cookies Personales", callback_data='check_personal')],
-    #     [InlineKeyboardButton("🛒Soporte", url='t.me/AXELMOLINA123345')]
-    # ]
-
+    
     reply_markup = InlineKeyboardMarkup(keyboard)
     
     try:

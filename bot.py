@@ -466,8 +466,37 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             return
 
         user_id = update.effective_user.id
+        text = update.message.text.strip()
 
-        # 1. Verificar Spam PRIMERO (Aplica a todos: Grupo y Privado)
+        # --- NUEVO: DETECCIÓN DE CÓDIGO TV ANTES DE PROCESAR COOKIE ---
+        is_tv_code = False
+        clean_code = None
+
+        # Si empieza con /tv, quitamos el prefijo
+        if text.startswith("/tv"):
+            clean_code = text.replace("/tv", "").strip()
+            is_tv_code = True
+        # Si son exactamente 8 números y NO parece una cookie (no tiene NetflixId=)
+        elif len(text) == 8 and text.isdigit():
+            clean_code = text
+            is_tv_code = True
+
+        if is_tv_code and clean_code:
+            # Llamamos a la función de validación que creamos antes
+            raw_cookies = _load_internal_cookies()
+            if not raw_cookies:
+                await update.message.reply_text("❌ No hay cookie interna activa para validar TV.")
+                return
+
+            cookie_header = _build_cookie_header(raw_cookies)
+            success, msg = _validate_tv_pairing(cookie_header, clean_code)
+            
+            await update.message.reply_text(msg)
+            return # ¡IMPORTANTE! Salimos aquí para que no siga procesando como cookie normal
+
+        # --- AQUÍ CONTINÚA TU CÓDIGO ORIGINAL DE COOKIES ---
+        
+        # 1. Verificar Spam PRIMERO
         record_message_time(user_id)
         if check_spam(user_id):
             status = update_spam_status(user_id)
@@ -477,19 +506,18 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             elif status.startswith("⚠️"):
                 await update.message.reply_text(status)
 
-        # 2. Verificar Privacidad (Filtro Sordo)
-        # Si el chat es privado Y el usuario NO es el CREADOR configurado arriba -> Se hace el sordo.
+        # 2. Verificar Privacidad
         if update.effective_chat and update.effective_chat.type == "private" and user_id != CREATOR_ID:
-            # 'return' sin enviar nada hace que el bot sea completamente sordo a ese usuario.
             return
 
-        # 3. Verificar Créditos (Solo si pasó los filtros anteriores)
+        # 3. Verificar Créditos
         used = get_user_credits(user_id)
         if used >= 10:
             await update.message.reply_text("🛑 Tienes 0 créditos restantes hoy. Vuelve mañana.")
             return
 
-        cookie_input = (update.message.text or "").strip()
+        cookie_input = text # Usamos 'text' ya que lo limpiamos arriba
+            
         logger.info(f"📨 Message from {user_id}: {len(cookie_input)} chars")
 
         if not cookie_input:
@@ -502,10 +530,9 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 "❌ Could not parse cookies.\n\n"
                 "Paste in one of these formats:\n"
                 "• Full `Cookie:` header line\n"
-                "• Netscape format (.txt cookie file) - **both tab and space delimited**\n"
+                "• Netscape format (.txt cookie file)\n"
                 "• JSON array format\n"
-                "• Key=Value pairs (NetflixId=..., SecureNetflixId=..., ...)\n\n"
-                "Then send again."
+                "• Key=Value pairs (NetflixId=..., SecureNetflixId=..., ...)"
             )
             return
 
@@ -515,7 +542,7 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             f"Tokens encontrados: {preview}",
             parse_mode="Markdown"
         )
-        
+
         loop = asyncio.get_running_loop()
         ok, detail, nftoken = await loop.run_in_executor(None, _generate_nftoken, cookie_header)
 
@@ -543,18 +570,15 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             "🍿<b>QUÉ LO DISFRUTES MUCHO! 😎</b>"
         )
         try:
-            # Enviamos la foto con el texto como caption
             await context.bot.send_photo(
                 chat_id=update.message.chat_id,
-                photo="https://imgur.com/a/xnX2Fxq", # URL directa de la imagen (asegúrate que sea .png o .jpg directo)
+                photo="https://imgur.com/a/xnX2Fxq", 
                 caption=acct_html,
                 parse_mode="HTML"
             )
-            # Opcional: Borrar el mensaje de "Comprobando..." para que no quede basura
             await msg.delete()
         except Exception as e:
             logger.error(f"Error sending photo in personal check: {e}")
-            # Si falla, fallback al texto normal
             await msg.edit_text(acct_html, parse_mode="HTML")
 
         # Guardar en BD
@@ -566,7 +590,7 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
             k, v = token.split("=", 1)
             if k.strip().lower() == "securenetflixid":
                 secure_id = v.strip()
-        
+
         save_cookie_to_db(netflix_id, secure_id, cookie_header)
         increment_credit_usage(user_id)
 

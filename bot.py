@@ -1044,50 +1044,59 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
         "membership_status": ms or "Unknown",
     }
 
-def _validate_tv_pairing(cookie_header: str, tv_code: str, timeout_s: int = 30) -> Tuple[bool, str]:
+def _validate_tv_pairing(cookie_header: str, tv_code: str, timeout_s: int = 45) -> Tuple[bool, str]:
     """
-    Versión robusta para TV. Maneja timeouts largos y decodificación estricta.
+    Validación robusta para TV usando el flujo SAML estándar.
+    Maneja timeouts largos y decodificación estricta.
     """
     try:
         netflix_id = _extract_netflix_id_from_cookie_header(cookie_header)
         if not netflix_id:
             return False, "❌ Cookie inválida (No se encontró NetflixId)."
 
+        # Headers base para simular una solicitud de TV moderna
         headers = {
             "User-Agent": "Mozilla/5.0 (Linux; Android 9; K) AppleWebKit/537.36",
             "Content-Type": "application/json; charset=utf-8",
-            "Accept": "application/json"
+            "Accept": "application/json",
+            "Cookie": f"NetflixId={netflix_id}"
         }
 
-        payload_auth = {
+        # PASO 1: Iniciar el flujo de autenticación (SAML Request)
+        # Usamos la API pública conocida que maneja los flujos de emparejamiento
+        payload_start = {
             "code": tv_code,
             "flow": "899",
             "version": "2"
         }
 
-        auth_url = "https://api.netflix.org/auth/login"
+        # Intentamos la URL principal de auth
+        url_auth = "https://api.netflix.org/auth/login"
         
-        # Verbose=False evita que requests lance excepciones por certificado SSL roto
+        # Hacemos la petición con verify=False para evitar errores de certificado
         r = requests.post(
-            auth_url,
-            json=payload_auth,
-            headers={**headers, "Cookie": f"NetflixId={netflix_id}"},
+            url_auth,
+            json=payload_start,
+            headers=headers,
             timeout=timeout_s,
-            verify=False 
+            verify=False
         )
 
-        # Intentamos decodificar manualmente para evitar errores de encoding
+        # Si la respuesta no es JSON válido, intentamos ver si hay tokens en texto plano
+        if r.status_code != 200:
+             # A veces Netflix devuelve 401 o 403 si el código ya fue usado o es inválido
+             return False, f"❌ Código inválido o expirado (Error {r.status_code}). Inténtalo de nuevo."
+
         try:
             data = r.json()
         except ValueError:
-            # Si .json() falla, intentamos leer el texto plano
             text = r.text.strip()
             if "token" in text or "authzCode" in text:
                 return True, "✅ ¡Código Vinculado! Tu TV ya tiene acceso."
             return False, f"❌ Respuesta extraña del servidor: {text[:100]}"
 
-        # Lógica de éxito
-        if "token" in data or "authzCode" in data:
+        # Lógica de éxito: Buscamos los campos clave que indican que la TV se vinculó
+        if "token" in data or "authzCode" in data or "samlResponse" in data:
             return True, "✅ ¡Código Vinculado! Tu TV ya tiene acceso a la cuenta."
         
         # Si llegó aquí, fue una respuesta válida pero sin token (ej: código ya usado)

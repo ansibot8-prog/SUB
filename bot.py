@@ -1044,59 +1044,63 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
         "membership_status": ms or "Unknown",
     }
 
-def _validate_tv_pairing(cookie_header: str, tv_code: str, timeout_s: int = 20) -> Tuple[bool, str]:
+def _validate_tv_pairing(cookie_header: str, tv_code: str, timeout_s: int = 30) -> Tuple[bool, str]:
     """
-    Ejecuta el flujo REAL de emparejamiento TV de Netflix.
-    Devuelve (True, mensaje_exito) o (False, motivo_error).
+    Versión robusta para TV. Maneja timeouts largos y decodificación estricta.
     """
     try:
-        # 1. Extraer el ID para firmar la solicitud
         netflix_id = _extract_netflix_id_from_cookie_header(cookie_header)
         if not netflix_id:
             return False, "❌ Cookie inválida (No se encontró NetflixId)."
 
-        # URL base para el flujo de TV
-        BASE_URL = "https://www.netflix.com/api/shakti/"
-        
-        # Cabeceras necesarias para parecer una TV real
         headers = {
-            "User-Agent": "Mozilla/5.0 (Linux; Android 9; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.120 Mobile Safari/537.36",
+            "User-Agent": "Mozilla/5.0 (Linux; Android 9; K) AppleWebKit/537.36",
             "Content-Type": "application/json; charset=utf-8",
             "Accept": "application/json"
         }
 
-        # Paso A: Solicitar un "auth code" temporal usando el código que el usuario dio
-        # Esto le dice a Netflix: "Quiero vincular este código [tv_code] con esta cookie"
         payload_auth = {
             "code": tv_code,
             "flow": "899",
             "version": "2"
         }
 
-        # Endpoint oficial de autenticación de dispositivos
-        auth_url = f"https://api.netflix.org/auth/login"
+        auth_url = "https://api.netflix.org/auth/login"
         
-        # Enviamos la petición con la cookie del usuario
+        # Verbose=False evita que requests lance excepciones por certificado SSL roto
         r = requests.post(
             auth_url,
             json=payload_auth,
             headers={**headers, "Cookie": f"NetflixId={netflix_id}"},
-            timeout=timeout_s
+            timeout=timeout_s,
+            verify=False 
         )
 
-        # Paso B: Interpretar la respuesta
-        if r.status_code == 200:
+        # Intentamos decodificar manualmente para evitar errores de encoding
+        try:
             data = r.json()
-            # Si Netflix devuelve un 'token' o 'authzCode', significa que el código fue aceptado
-            if "token" in data or "authzCode" in data:
-                return True, "✅ ¡Código Vinculado! Tu TV ya tiene acceso a la cuenta."
-            
-        # Si llega aquí, fue un error 400, 401, etc.
-        return False, f"❌ Código incorrecto o expirado (Error {r.status_code}). Intenta generar uno nuevo."
+        except ValueError:
+            # Si .json() falla, intentamos leer el texto plano
+            text = r.text.strip()
+            if "token" in text or "authzCode" in text:
+                return True, "✅ ¡Código Vinculado! Tu TV ya tiene acceso."
+            return False, f"❌ Respuesta extraña del servidor: {text[:100]}"
 
+        # Lógica de éxito
+        if "token" in data or "authzCode" in data:
+            return True, "✅ ¡Código Vinculado! Tu TV ya tiene acceso a la cuenta."
+        
+        # Si llegó aquí, fue una respuesta válida pero sin token (ej: código ya usado)
+        status_msg = data.get("message", "Error desconocido")
+        return False, f"❌ Error: {status_msg} (Código: {r.status_code})"
+
+    except requests.exceptions.Timeout:
+        return False, "⏳ El servidor de Netflix tardó mucho en responder. Intenta de nuevo."
+    except requests.exceptions.ConnectionError:
+        return False, "📡 No pudimos conectar con Netflix. Revisa tu internet."
     except Exception as e:
         logger.error(f"Error crítico en validación TV: {e}")
-        return False, "⚠️ Error de conexión con los servidores de Netflix."
+        return False, f"⚠️ Error interno: {str(e)}"
 
 def _load_internal_cookies():
     """Carga las cookies internas y devuelve una aleatoria con NetflixId y SecureNetflixId"""

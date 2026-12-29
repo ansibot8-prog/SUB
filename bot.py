@@ -504,6 +504,64 @@ async def handle_cookie_text(update: Update, context: ContextTypes.DEFAULT_TYPE)
         if update.message:
             await update.message.reply_text(f"❌ Error interno: {str(e)}")
 
+def _simulate_tv_pairing(cookie_header):
+    """
+    Simula que la TV escribió el código automáticamente.
+    Devuelve: (True/False, Mensaje)
+    """
+    import requests
+    
+    # Headers base con tus cookies actuales
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Mobile Safari/537.36",
+        "Content-Type": "application/json; charset=UTF-8",
+        "Cookie": cookie_header
+    }
+
+    # URL moderna de Netflix (Shakti API)
+    base_url = "https://www.netflix.com/api/shakti-a837d4f0/p/1.0.0-linux-x86_64-987"
+
+    try:
+        # PASO 1: PEDIR EL ID Y EL PIN
+        payload_request = {
+            "grant_type": "user-id",
+            "scope": "profile",
+            "device_id": "", 
+            "client_ui_version": "15.48.1"
+        }
+
+        req_response = requests.post(f"{base_url}/user-session", headers=headers, json=payload_request)
+        data = req_response.json()
+
+        if not req_response.ok:
+            return False, f"Error al pedir conexión: {req_response.status_code}"
+
+        device_id = data.get('device_id')
+        pin = data.get('pin') 
+        access_token = data.get('access_token')
+
+        if not device_id or not pin:
+            return False, "Netflix no devolvió ID o PIN."
+
+        # PASO 2: VALIDAR LA CONEXIÓN AUTOMÁTICAMENTE
+        headers_auth = {**headers, "Authorization": f"Bearer {access_token}"}
+        
+        payload_validate = {
+            "device_id": device_id,
+            "code": pin,
+            "client_ui_version": "15.48.1"
+        }
+
+        val_response = requests.post(f"{base_url}/device-capabilities", headers=headers_auth, json=payload_validate)
+
+        if val_response.status_code == 200:
+            return True, f"✅ ¡Conexión automática exitosa! Código usado: {pin}"
+        else:
+            return False, f"Validación fallida (Código: {pin}). Intenta de nuevo."
+
+    except Exception as e:
+        return False, f"Error interno en la simulación: {str(e)}"
+
 # --- FUNCIONES AUXILIARES DE PARSEO DE COOKIES ---
 
 NETFLIX_COOKIE_NAMES = {

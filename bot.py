@@ -1029,45 +1029,35 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
     if not netflix_id:
         return False, "Cookie inválida."
 
-    # URL oficial de la API de emparejamiento de Netflix
-    url = f"https://www.netflix.com/api/shakti/{netflix_id}/stream/protocols"
+    # URL oficial de la API de autenticación de TV
+    auth_url = "https://api.netflix.org/auth/login"
     
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         "Content-Type": "application/json",
     }
     
-    # El payload necesario para pedir el estado del código
     payload = {
         "code": tv_code,
-        "clientType": "DEVICE_INPUT",
-        "deviceType": "TV"
+        "flow": "899",
+        "version": "2"
     }
 
     try:
-        # Hacemos la petición para ver si el código está listo o ya fue usado
-        # Nota: A veces Netflix requiere un paso previo de 'request', 
-        # pero si el usuario envió el código directamente, intentamos validar.
-        
-        # Opción más directa: Usar la API de autenticación de TV
-        auth_url = f"https://api.netflix.org/auth/login?code={tv_code}&flow=899&version=2"
-        
-        # Intento simple: verificar si el código es válido enviando una solicitud de estado
+        # Intentamos validar el código enviándolo a la API
         r = requests.post(
-            "https://api.netflix.org/auth/login",
-            json={"code": tv_code, "flow": "899", "version": "2"},
+            auth_url,
+            json=payload,
             headers={**headers, "Cookie": f"NetflixId={netflix_id}"},
             timeout=timeout_s
         )
         
         if r.status_code == 200:
             data = r.json()
-            # Si devuelve token, significa que el código era correcto
+            # Si devuelve token o authzCode, el código es válido
             if "token" in data or "authzCode" in data:
                 return True, "✅ Código válido. Tu cuenta de TV se ha vinculado."
             
-        # Si la API principal falla, a veces hay que hacer el paso de 'request' primero
-        # Pero para simplificar, asumimos que el código debe ser directo.
         return False, "❌ Código incorrecto o expirado."
 
     except Exception as e:

@@ -1020,7 +1020,7 @@ def _check_netflix_cookie(cookie_header: str, timeout_s: int = 25) -> Dict[str, 
         "membership_status": ms or "Unknown",
     }
 
-   def _validate_tv_pairing(cookie_header: str, tv_code: str, timeout_s: int = 20) -> Tuple[bool, str]:
+def _validate_tv_pairing(cookie_header: str, tv_code: str, timeout_s: int = 20) -> Tuple[bool, str]:
     """
     Valida un código de emparejamiento TV usando la cookie interna.
     Devuelve (True, mensaje_exito) o (False, motivo_error).
